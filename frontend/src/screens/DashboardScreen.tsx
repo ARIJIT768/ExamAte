@@ -4,8 +4,13 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import {
   ArrowUp,
+  BookOpen,
+  ChevronRight,
   FileText,
   FolderUp,
+  Layers,
+  Printer,
+  Wallet,
 } from "lucide-react-native";
 import { AppShell } from "../components/AppShell";
 import {
@@ -129,24 +134,102 @@ export function DashboardScreen() {
         <LoadingBlock label="Loading your study workspace..." />
       ) : (
         <>
-          <ResponsiveGrid minItemWidth={210}>
-            <Card>
-              <Text style={[styles.statLabel, { color: colors.textMuted }]}>Uploaded PDFs</Text>
+          <View
+            style={[
+              styles.statsStrip,
+              { backgroundColor: colors.bgCard, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.statCell}>
               <Text style={[styles.statValue, { color: colors.text }]}>{docs.length}</Text>
-            </Card>
-            <Card>
-              <Text style={[styles.statLabel, { color: colors.textMuted }]}>Study Chats</Text>
+              <Text style={[styles.statLabel, { color: colors.textMuted }]}>Uploaded PDFs</Text>
+            </View>
+            <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
+            <View style={styles.statCell}>
               <Text style={[styles.statValue, { color: colors.text }]}>{chats.length}</Text>
-            </Card>
-            <Card>
-              <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-                Monthly Study Points Left
-              </Text>
+              <Text style={[styles.statLabel, { color: colors.textMuted }]}>Study Chats</Text>
+            </View>
+            <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
+            <View style={styles.statCell}>
               <Text style={[styles.statValue, { color: colors.accent }]}>
                 {usage ? usage.credits_remaining : "—"}
               </Text>
-            </Card>
-          </ResponsiveGrid>
+              <Text style={[styles.statLabel, { color: colors.textMuted }]}>
+                Monthly Study Points Left
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.listSection}>
+            <Text style={[styles.listSectionTitle, { color: colors.text }]}>Study Tools</Text>
+            <View
+              style={[
+                styles.groupedRows,
+                { backgroundColor: colors.bgCard, borderColor: colors.border },
+              ]}
+            >
+              {[
+                {
+                  label: "Notes & Flashcards",
+                  meta: "2–3 pts",
+                  route: "StudyStudio" as const,
+                  icon: Layers,
+                  tint: colors.accentSoft,
+                  fg: colors.accent,
+                },
+                {
+                  label: "Printable Downloads",
+                  meta: "1 PDF credit",
+                  route: "Exports" as const,
+                  icon: Printer,
+                  tint: colors.skySoft,
+                  fg: colors.sky,
+                },
+                {
+                  label: "Subjects & Syllabus",
+                  meta: "MAKAUT",
+                  route: "Academics" as const,
+                  icon: BookOpen,
+                  tint: colors.successSoft,
+                  fg: colors.success,
+                },
+                {
+                  label: "Usage & Plans",
+                  meta: usage ? `${usage.credits_remaining} pts left` : "",
+                  route: "UsageAndPlans" as const,
+                  icon: Wallet,
+                  tint: colors.warningSoft,
+                  fg: colors.warning,
+                },
+              ].map((item, idx, arr) => {
+                const RowIcon = item.icon;
+                return (
+                  <Pressable
+                    key={item.route}
+                    onPress={() => navigation.navigate(item.route)}
+                    style={[
+                      styles.toolRow,
+                      idx < arr.length - 1 && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.toolIconBox, { backgroundColor: item.tint }]}>
+                      <RowIcon size={15} color={item.fg} strokeWidth={1.8} />
+                    </View>
+                    <Text style={[styles.toolLabel, { color: colors.text }]}>{item.label}</Text>
+                    {item.meta ? (
+                      <Text style={[styles.toolMeta, { color: colors.textMuted }]}>
+                        {item.meta}
+                      </Text>
+                    ) : null}
+                    <ChevronRight size={16} color={colors.textMuted} strokeWidth={1.7} />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
 
           <ResponsiveGrid minItemWidth={300}>
             <Card>
@@ -257,13 +340,67 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   statLabel: {
-    fontSize: 12.5,
+    fontSize: 11.5,
     fontWeight: "500",
+    textAlign: "center",
   },
   statValue: {
-    fontSize: 26,
+    fontSize: 22,
     fontWeight: "700",
     letterSpacing: -0.4,
+  },
+  statsStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    paddingVertical: 14,
+  },
+  statCell: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 6,
+  },
+  statDivider: {
+    width: 1,
+    height: 32,
+  },
+  listSection: {
+    gap: 8,
+  },
+  listSectionTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  groupedRows: {
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  toolRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 48,
+  },
+  toolIconBox: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  toolLabel: {
+    flex: 1,
+    fontSize: 14.5,
+    fontWeight: "500",
+  },
+  toolMeta: {
+    fontSize: 12.5,
   },
   shortcutCard: {
     height: "100%",

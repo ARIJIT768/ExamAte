@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react-native";
 import { AppShell } from "../components/AppShell";
+import { BrandMark } from "../components/BrandMark";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { MarkdownBlock } from "../components/MarkdownBlock";
 import { UploadDocumentModal } from "../components/UploadDocumentModal";
@@ -467,6 +468,7 @@ export function ChatScreen() {
             style={[
               styles.topHeader,
               {
+                borderBottomWidth: isSheetMobile ? 0 : 1,
                 borderBottomColor: colors.border,
                 backgroundColor: colors.bg,
                 paddingHorizontal: isWide ? 16 : 12,
@@ -477,30 +479,34 @@ export function ChatScreen() {
               <Pressable
                 onPress={() => setHistoryOpen((v) => !v)}
                 style={[
-                  styles.iconSquareBtn,
+                  styles.iconCircleBtn,
                   { backgroundColor: colors.bgCard, borderColor: colors.border },
                 ]}
                 accessibilityLabel="Toggle recent chats"
               >
                 <PanelLeft size={16} color={colors.text} strokeWidth={1.7} />
               </Pressable>
-              <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
-                {activeConv ? activeConv.title : "Study Assistant"}
-              </Text>
+              {!isSheetMobile ? (
+                <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
+                  {activeConv ? activeConv.title : "Study Assistant"}
+                </Text>
+              ) : null}
             </View>
 
             <View style={styles.topHeaderRight}>
-              <View
-                style={[
-                  styles.autoPill,
-                  { backgroundColor: colors.bgCard, borderColor: colors.border },
-                ]}
-              >
-                <Text style={[styles.autoPillText, { color: colors.textMuted }]}>Auto</Text>
-              </View>
+              {!isSheetMobile ? (
+                <View
+                  style={[
+                    styles.autoPill,
+                    { backgroundColor: colors.bgCard, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[styles.autoPillText, { color: colors.textMuted }]}>Auto</Text>
+                </View>
+              ) : null}
               <SelectDropdown
                 compact
-                maxWidth={isWide ? 220 : 126}
+                maxWidth={isWide ? 220 : 156}
                 placeholder="Subject"
                 options={subjectOptions}
                 value={selectedSubject}
@@ -510,7 +516,7 @@ export function ChatScreen() {
               <Pressable
                 onPress={() => void handleNewChat()}
                 style={[
-                  styles.iconSquareBtn,
+                  styles.iconCircleBtn,
                   { backgroundColor: colors.bgCard, borderColor: colors.border },
                 ]}
                 accessibilityLabel="Start new chat"
@@ -536,24 +542,31 @@ export function ChatScreen() {
               <LoadingBlock label="Loading study assistant..." />
             ) : messages.length === 0 && !streamingText ? (
               <View style={styles.welcomeWrap}>
+                <BrandMark size={isSheetMobile ? 34 : 28} color={colors.accent} />
                 <Text
                   style={[
                     styles.welcomeHeading,
                     {
                       color: colors.text,
-                      fontSize: isWide ? 24 : 20,
-                      lineHeight: isWide ? 31 : 26,
+                      fontSize: isWide ? 24 : 21,
+                      lineHeight: isWide ? 31 : 27,
                     },
                   ]}
                 >
                   What would you like to study, {firstName}?
                 </Text>
-                <Text style={[styles.welcomeSub, { color: colors.textMuted }]}>
-                  Select an answer format or search specific PDFs from your library.
-                </Text>
+                {!isSheetMobile ? (
+                  <Text style={[styles.welcomeSub, { color: colors.textMuted }]}>
+                    Select an answer format or search specific PDFs from your library.
+                  </Text>
+                ) : null}
 
-                <View style={styles.starterGridWrap}>
-                  <ResponsiveGrid minItemWidth={260} maxColumns={2} gap={10}>
+                {isSheetMobile ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.mobileStarterRow}
+                  >
                     {starterPrompts.map((item, idx) => (
                       <Pressable
                         key={idx}
@@ -562,26 +575,51 @@ export function ChatScreen() {
                           setPrompt(item.text);
                         }}
                         style={({ pressed }) => [
-                          styles.starterCard,
+                          styles.mobileStarterChip,
                           {
                             backgroundColor: colors.bgCard,
                             borderColor: pressed ? colors.accent : colors.border,
                           },
                         ]}
                       >
-                        <Text style={[styles.starterTitle, { color: colors.text }]}>
+                        <Text style={[styles.mobileStarterText, { color: colors.text }]}>
                           {item.title}
-                        </Text>
-                        <Text
-                          style={[styles.starterText, { color: colors.textMuted }]}
-                          numberOfLines={2}
-                        >
-                          {item.text}
                         </Text>
                       </Pressable>
                     ))}
-                  </ResponsiveGrid>
-                </View>
+                  </ScrollView>
+                ) : (
+                  <View style={styles.starterGridWrap}>
+                    <ResponsiveGrid minItemWidth={260} maxColumns={2} gap={10}>
+                      {starterPrompts.map((item, idx) => (
+                        <Pressable
+                          key={idx}
+                          onPress={() => {
+                            setMode(item.mode);
+                            setPrompt(item.text);
+                          }}
+                          style={({ pressed }) => [
+                            styles.starterCard,
+                            {
+                              backgroundColor: colors.bgCard,
+                              borderColor: pressed ? colors.accent : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.starterTitle, { color: colors.text }]}>
+                            {item.title}
+                          </Text>
+                          <Text
+                            style={[styles.starterText, { color: colors.textMuted }]}
+                            numberOfLines={2}
+                          >
+                            {item.text}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </ResponsiveGrid>
+                  </View>
+                )}
               </View>
             ) : (
               <View style={styles.messagesColumn}>
@@ -669,15 +707,19 @@ export function ChatScreen() {
             style={[
               styles.composerOuter,
               {
-                paddingHorizontal: isWide ? 16 : 10,
-                paddingBottom: isWide ? 14 : 8,
+                paddingHorizontal: isWide ? 16 : 12,
+                paddingBottom: isWide ? 14 : 10,
               },
             ]}
           >
             <View
               style={[
                 styles.composerBox,
-                { backgroundColor: colors.bgCard, borderColor: colors.borderStrong },
+                {
+                  borderRadius: isSheetMobile ? 24 : 16,
+                  backgroundColor: colors.bgCard,
+                  borderColor: colors.borderStrong,
+                },
               ]}
             >
               {mode === "evaluate" ? (
@@ -757,7 +799,7 @@ export function ChatScreen() {
 
                   <SelectDropdown
                     compact
-                    maxWidth={isWide ? 200 : 144}
+                    maxWidth={isWide ? 200 : 138}
                     label="Answer Mode"
                     options={SEARCH_MODES}
                     value={mode}
@@ -768,7 +810,7 @@ export function ChatScreen() {
                   <Pressable
                     onPress={() => setSourcesModalOpen(true)}
                     style={[
-                      styles.scopeBtn,
+                      isSheetMobile ? styles.scopeIconBtn : styles.scopeBtn,
                       {
                         maxWidth: isWide ? 200 : 148,
                         backgroundColor:
@@ -781,6 +823,7 @@ export function ChatScreen() {
                             : colors.border,
                       },
                     ]}
+                    accessibilityLabel="Search scope and response options"
                   >
                     <SlidersHorizontal
                       size={13}
@@ -791,46 +834,52 @@ export function ChatScreen() {
                       }
                       strokeWidth={1.75}
                     />
-                    <Text
-                      style={[
-                        styles.scopeBtnText,
-                        {
-                          color:
-                            searchScope === "selected_docs" && selectedDocs.length > 0
-                              ? colors.accent
-                              : colors.text,
-                        },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {scopeSummaryLabel}
-                    </Text>
+                    {!isSheetMobile ? (
+                      <Text
+                        style={[
+                          styles.scopeBtnText,
+                          {
+                            color:
+                              searchScope === "selected_docs" && selectedDocs.length > 0
+                                ? colors.accent
+                                : colors.text,
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {scopeSummaryLabel}
+                      </Text>
+                    ) : null}
                   </Pressable>
                 </View>
 
                 <View style={styles.toolbarRight}>
-                  <Text style={[styles.costHint, { color: colors.textMuted }]}>
-                    {activeModeCost} {activeModeCost === 1 ? "pt" : "pts"}
-                  </Text>
-                  <Pressable
-                    onPress={() => setLiveReply((v) => !v)}
-                    style={[
-                      styles.liveToggle,
-                      {
-                        borderColor: liveReply ? colors.accentSoftStrong : colors.border,
-                        backgroundColor: liveReply ? colors.accentSoft : "transparent",
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.liveToggleText,
-                        { color: liveReply ? colors.accent : colors.textMuted },
-                      ]}
-                    >
-                      {liveReply ? "Live" : "Instant"}
-                    </Text>
-                  </Pressable>
+                  {!isSheetMobile ? (
+                    <>
+                      <Text style={[styles.costHint, { color: colors.textMuted }]}>
+                        {activeModeCost} {activeModeCost === 1 ? "pt" : "pts"}
+                      </Text>
+                      <Pressable
+                        onPress={() => setLiveReply((v) => !v)}
+                        style={[
+                          styles.liveToggle,
+                          {
+                            borderColor: liveReply ? colors.accentSoftStrong : colors.border,
+                            backgroundColor: liveReply ? colors.accentSoft : "transparent",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.liveToggleText,
+                            { color: liveReply ? colors.accent : colors.textMuted },
+                          ]}
+                        >
+                          {liveReply ? "Live" : "Instant"}
+                        </Text>
+                      </Pressable>
+                    </>
+                  ) : null}
 
                   <Pressable
                     onPress={() => void handleSend()}
@@ -1137,10 +1186,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
   },
-  iconSquareBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: RADIUS.md,
+  iconCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -1181,6 +1230,22 @@ const styles = StyleSheet.create({
     textAlign: "center",
     maxWidth: 480,
     lineHeight: 20,
+  },
+  mobileStarterRow: {
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 4,
+    paddingTop: 6,
+  },
+  mobileStarterChip: {
+    borderWidth: 1,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  mobileStarterText: {
+    fontSize: 13,
+    fontWeight: "500",
   },
   starterGridWrap: {
     width: "100%",
@@ -1345,6 +1410,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     height: 32,
     maxWidth: 200,
+  },
+  scopeIconBtn: {
+    width: 32,
+    height: 32,
+    borderWidth: 1,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
   },
   scopeBtnText: {
     fontSize: 12.5,

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import {
@@ -69,11 +69,76 @@ const PREVIEW_TABS = [
 export function LandingScreen() {
   const { colors, isDark, toggleTheme } = useTheme();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const isMobile = width < 720;
   const isWide = width >= 840;
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [activeTab, setActiveTab] = useState<(typeof PREVIEW_TABS)[number]["key"]>("assistant");
 
   const currentTab = PREVIEW_TABS.find((t) => t.key === activeTab) ?? PREVIEW_TABS[0];
+
+  if (isMobile) {
+    return (
+      <SafeAreaView style={[styles.root, { backgroundColor: colors.bg }]}>
+        <View style={styles.mobileWrap}>
+          <View style={styles.mobileTop}>
+            <Pressable
+              onPress={toggleTheme}
+              style={[
+                styles.mobileThemeBtn,
+                { backgroundColor: colors.bgCard, borderColor: colors.border },
+              ]}
+              accessibilityLabel="Toggle theme"
+            >
+              {isDark ? (
+                <Sun size={16} color={colors.text} strokeWidth={1.7} />
+              ) : (
+                <Moon size={16} color={colors.text} strokeWidth={1.7} />
+              )}
+            </Pressable>
+          </View>
+
+          <View style={styles.mobileCenter}>
+            <BrandMark size={48} color={colors.accent} />
+            <Text style={[styles.mobileWordmark, { color: colors.text }]}>ExamAte</Text>
+            <Text style={[styles.mobileTagline, { color: colors.textMuted }]}>
+              Study from your own syllabus, class notes, and past papers.
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.mobileActions,
+              { paddingBottom: Math.max(20, insets.bottom + 8) },
+            ]}
+          >
+            <Pressable
+              onPress={() => navigation.navigate("Register")}
+              style={({ pressed }) => [
+                styles.mobilePrimaryBtn,
+                { backgroundColor: colors.accent, opacity: pressed ? 0.9 : 1 },
+              ]}
+            >
+              <Text style={styles.mobilePrimaryText}>Start studying free</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => navigation.navigate("Login")}
+              style={({ pressed }) => [
+                styles.mobileSecondaryBtn,
+                {
+                  borderColor: colors.borderStrong,
+                  backgroundColor: colors.bgCard,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.mobileSecondaryText, { color: colors.text }]}>Sign in</Text>
+            </Pressable>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: colors.bg }]}>
@@ -383,5 +448,66 @@ const styles = StyleSheet.create({
   pillarText: {
     fontSize: 13.5,
     lineHeight: 20,
+  },
+  mobileWrap: {
+    flex: 1,
+    paddingHorizontal: 24,
+  },
+  mobileTop: {
+    alignItems: "flex-end",
+    paddingTop: 10,
+  },
+  mobileThemeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mobileCenter: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    paddingHorizontal: 12,
+  },
+  mobileWordmark: {
+    fontSize: 28,
+    fontWeight: "700",
+    letterSpacing: -0.6,
+    marginTop: 4,
+  },
+  mobileTagline: {
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: "center",
+    maxWidth: 280,
+  },
+  mobileActions: {
+    gap: 10,
+    paddingTop: 12,
+  },
+  mobilePrimaryBtn: {
+    height: 50,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mobilePrimaryText: {
+    color: "#ffffff",
+    fontSize: 15.5,
+    fontWeight: "600",
+  },
+  mobileSecondaryBtn: {
+    height: 50,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mobileSecondaryText: {
+    fontSize: 15.5,
+    fontWeight: "600",
   },
 });

@@ -73,9 +73,8 @@ const MOBILE_TABS: Array<{
   icon: React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 }> = [
   { route: "Dashboard", label: "Home", icon: LayoutDashboard },
-  { route: "Chat", label: "Assistant", icon: MessageSquare },
+  { route: "Chat", label: "Chat", icon: MessageSquare },
   { route: "MockExams", label: "Mocks", icon: FileCheck2 },
-  { route: "StudyStudio", label: "Notes", icon: Layers },
   { route: "Documents", label: "Library", icon: FolderOpen },
 ];
 
@@ -283,32 +282,21 @@ export function AppShell({
 
         <View style={styles.mainColumn}>
           {!isWide ? (
-            <View
-              style={[
-                styles.mobileTopBar,
-                { backgroundColor: colors.bgSidebar, borderBottomColor: colors.border },
-              ]}
-            >
+            <View style={[styles.mobileTopBar, { backgroundColor: colors.bg }]}>
               <Pressable
                 onPress={() => setDrawerOpen(true)}
-                style={[
-                  styles.menuButton,
-                  { borderColor: colors.border, backgroundColor: colors.bgCard },
-                ]}
+                style={[styles.menuButton, { backgroundColor: colors.bgCard }]}
                 accessibilityLabel="Open navigation menu"
               >
                 <Menu size={18} color={colors.text} strokeWidth={1.75} />
               </Pressable>
               <View style={styles.mobileTitleRow}>
-                <BrandMark size={22} color={colors.accent} />
+                <BrandMark size={20} color={colors.accent} />
                 <Text style={[styles.mobileBrandText, { color: colors.text }]}>ExamAte</Text>
               </View>
               <Pressable
                 onPress={toggleTheme}
-                style={[
-                  styles.menuButton,
-                  { borderColor: colors.border, backgroundColor: colors.bgCard },
-                ]}
+                style={[styles.menuButton, { backgroundColor: colors.bgCard }]}
                 accessibilityLabel="Toggle color theme"
               >
                 {isDark ? (
@@ -343,9 +331,9 @@ export function AppShell({
               style={[
                 styles.mobileTabBar,
                 {
-                  backgroundColor: colors.bgCard,
+                  backgroundColor: colors.bg,
                   borderTopColor: colors.border,
-                  paddingBottom: Math.max(6, insets.bottom),
+                  paddingBottom: Math.max(10, insets.bottom),
                 },
               ]}
             >
@@ -356,18 +344,21 @@ export function AppShell({
                   <Pressable
                     key={tab.route}
                     onPress={() => navigateTo(tab.route)}
-                    style={({ pressed }) => [
-                      styles.mobileTabItem,
-                      active && { backgroundColor: colors.accentSoft },
-                      pressed && !active && { opacity: 0.75 },
-                    ]}
+                    style={styles.mobileTabItem}
                     accessibilityLabel={tab.label}
                   >
-                    <TabIcon
-                      size={18}
-                      color={active ? colors.accent : colors.textMuted}
-                      strokeWidth={active ? 2 : 1.65}
-                    />
+                    <View
+                      style={[
+                        styles.mobileTabPill,
+                        active && { backgroundColor: colors.accentSoft },
+                      ]}
+                    >
+                      <TabIcon
+                        size={19}
+                        color={active ? colors.accent : colors.textMuted}
+                        strokeWidth={active ? 2 : 1.65}
+                      />
+                    </View>
                     <Text
                       style={[
                         styles.mobileTabLabel,
@@ -603,17 +594,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
+    paddingVertical: 8,
   },
   menuButton: {
-    minWidth: 40,
-    minHeight: 40,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
-    padding: 8,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+    borderRadius: 19,
   },
   mobileTitleRow: {
     flexDirection: "row",
@@ -640,19 +628,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderTopWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingTop: 8,
     gap: 4,
   },
   mobileTabItem: {
     flex: 1,
     minWidth: 0,
-    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
     gap: 3,
-    paddingVertical: 6,
-    borderRadius: RADIUS.md,
+  },
+  mobileTabPill: {
+    paddingHorizontal: 16,
+    paddingVertical: 5,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
   },
   mobileTabLabel: {
     fontSize: 11,
