@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>{{ paper.title }} - Answer Key</title>
+<style>
+  @page {
+    size: A4;
+    margin: 20mm 16mm 20mm 16mm;
+    @bottom-center {
+      content: "{{ disclaimer }} | Page " counter(page) " of " counter(pages);
+      font-size: 8pt;
+      color: #64748b;
+    }
+  }
+  body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 10pt; color: #0f172a; line-height: 1.45; }
+  .header { border-bottom: 2px solid #059669; padding-bottom: 8px; margin-bottom: 12px; }
+  .title { font-size: 14pt; font-weight: bold; }
+  .disclaimer { background: #fef3c7; border: 1px solid #f59e0b; padding: 6px 10px; font-size: 8.5pt; margin-bottom: 14px; }
+  .section-title { font-weight: bold; background: #ecfdf5; border-left: 4px solid #059669; padding: 5px 10px; margin: 12px 0 8px 0; }
+  .item { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0; }
+  .rubric { margin: 4px 0 0 16px; font-size: 9pt; color: #334155; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">{{ paper.title }} — Answer Key &amp; Marking Rubric</div>
+    <div>Maximum Marks: {{ paper.maximum_marks }} | Blueprint: {{ paper.blueprint_id }}</div>
+  </div>
+  <div class="disclaimer">{{ disclaimer }}</div>
+
+  {% for sec in sections %}
+    <div class="section-title">{{ sec.name }}</div>
+    {% for q in sec.questions %}
+    <div class="item">
+      <div><strong>{{ q.question_number }} ({{ q.marks }}m):</strong> {{ q.question_html|safe }}</div>
+      {% if q.correct_answer %}
+      <div style="margin-top:4px;"><strong>Model Answer:</strong> {{ q.correct_answer_html|safe }}</div>
+      {% endif %}
+      {% if q.marking_rubric %}
+      <ul class="rubric">
+        {% for point in q.marking_rubric %}
+        <li>{{ point }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+    {% endfor %}
+  {% endfor %}
+</body>
+</html>

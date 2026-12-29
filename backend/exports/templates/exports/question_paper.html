@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>{{ paper.title }}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 20mm 16mm 20mm 16mm;
+    @top-right {
+      content: "ExamAte Practice Paper";
+      font-size: 8pt;
+      color: #64748b;
+    }
+    @bottom-center {
+      content: "{{ disclaimer }} | Page " counter(page) " of " counter(pages);
+      font-size: 8pt;
+      color: #64748b;
+    }
+  }
+  body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 10pt; color: #0f172a; line-height: 1.45; }
+  .header { border-bottom: 2px solid #1e293b; padding-bottom: 8px; margin-bottom: 12px; }
+  .title { font-size: 14pt; font-weight: bold; margin: 0 0 4px 0; }
+  .meta { font-size: 9pt; color: #334155; display: flex; justify-content: space-between; }
+  .disclaimer { background: #fef3c7; border: 1px solid #f59e0b; padding: 6px 10px; font-size: 8.5pt; margin-bottom: 14px; border-radius: 4px; }
+  .section { margin-top: 14px; page-break-inside: avoid; }
+  .section-head { background: #f1f5f9; border-left: 4px solid #4f46e5; padding: 6px 10px; margin-bottom: 8px; }
+  .section-title { font-weight: bold; font-size: 10.5pt; }
+  .section-inst { font-size: 8.5pt; color: #475569; }
+  .question { margin-bottom: 9px; }
+  .q-row { display: flex; justify-content: space-between; gap: 10px; }
+  .q-num { font-weight: bold; }
+  .q-marks { font-weight: bold; white-space: nowrap; color: #1e293b; }
+  .options { margin: 4px 0 4px 20px; font-size: 9.5pt; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">{{ paper.title }}</div>
+    <div class="meta">
+      <span>{% if paper.subject %}{{ paper.subject.code }} - {{ paper.subject.name }}{% endif %}</span>
+      <span>Time: {{ paper.duration_minutes }} Mins | Full Marks: {{ paper.maximum_marks }}</span>
+    </div>
+  </div>
+
+  <div class="disclaimer">{{ disclaimer }}</div>
+
+  {% for sec in sections %}
+  <div class="section">
+    <div class="section-head">
+      <div class="section-title">{{ sec.name }} ({{ sec.required_attempts }} x {{ sec.marks_each }} = {{ sec.required_attempts * sec.marks_each }} Marks)</div>
+      {% if sec.instructions %}<div class="section-inst">{{ sec.instructions }}</div>{% endif %}
+    </div>
+    {% for q in sec.questions %}
+    <div class="question">
+      <div class="q-row">
+        <div><span class="q-num">{{ q.question_number }}.</span> {{ q.question_html|safe }}</div>
+        <div class="q-marks">[{{ q.marks }}]</div>
+      </div>
+      {% if q.options %}
+      <div class="options">
+        {% for opt in q.options %}
+        <div>{{ opt }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</body>
+</html>
