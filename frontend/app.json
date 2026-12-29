@@ -10,7 +10,8 @@
     "updates": {
       "enabled": true,
       "fallbackToCacheTimeout": 0,
-      "checkAutomatically": "ON_LOAD"
+      "checkAutomatically": "ON_LOAD",
+      "url": "https://u.expo.dev/723a67d1-a888-47d0-92ef-e93412909ad2"
     },
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -36,6 +37,12 @@
     },
     "plugins": [
       "expo-sharing"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "723a67d1-a888-47d0-92ef-e93412909ad2"
+      }
+    },
+    "owner": "arijit768"
   }
 }
