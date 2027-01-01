@@ -22,6 +22,7 @@ backend/staticfiles/
 .env
 .env.local
 .env.production
+.neon
 backend/.env
 frontend/.env
 frontend/.env.local
@@ -38,3 +39,4 @@ frontend/coverage/
 Thumbs.db
 .vscode/
 .idea/
+.neon

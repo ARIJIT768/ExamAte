@@ -29,8 +29,11 @@ services:
         value: "https://examate-web.onrender.com,https://examate-api.onrender.com"
       - key: WEB_CONCURRENCY
         value: "2"
-      # Neon / Supabase Postgres URL (?sslmode=require)
+      # Neon / Supabase Postgres URLs (?sslmode=require)
+      # DATABASE_URL = pooled (-pooler) for runtime; DATABASE_URL_UNPOOLED = direct for migrations
       - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
         sync: false
       - key: DB_SSL_REQUIRE
         value: "True"

@@ -1,5 +1,6 @@
 import os
 import ssl
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -90,9 +91,17 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-# Database configuration: SQLite locally, PostgreSQL + pgvector in production via DATABASE_URL
+# Database configuration: SQLite locally/in unit tests, Neon PostgreSQL + pgvector via DATABASE_URL
 default_sqlite_url = f"sqlite:///{(BASE_DIR / 'db.sqlite3').as_posix()}"
-database_url = os.getenv("DATABASE_URL", "").strip() or default_sqlite_url
+_is_test_run = "pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST")) or sys.argv[1:2] == ["test"]
+if _is_test_run:
+    database_url = os.getenv("TEST_DATABASE_URL", "").strip() or default_sqlite_url
+else:
+    _is_schema_cmd = sys.argv[1:2] in (["migrate"], ["makemigrations"], ["dbshell"], ["showmigrations"])
+    unpooled_url = os.getenv("DATABASE_URL_UNPOOLED", "").strip()
+    pooled_url = os.getenv("DATABASE_URL", "").strip()
+    database_url = (unpooled_url if (_is_schema_cmd and unpooled_url) else pooled_url) or default_sqlite_url
+
 db_ssl_require = env_bool("DB_SSL_REQUIRE", "sslmode=require" in database_url)
 if not db_ssl_require and database_url.startswith("postgres"):
     if not any(host in database_url for host in ("@localhost", "@127.0.0.1", "@postgres:")):
@@ -105,6 +114,10 @@ DATABASES = {
         ssl_require=db_ssl_require,
     )
 }
+# PgBouncer transaction pooler (Neon -pooler): disable psycopg3 prepared statements & server cursors
+if database_url.startswith("postgres") and "-pooler" in database_url:
+    DATABASES["default"].setdefault("OPTIONS", {})["prepare_threshold"] = None
+    DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 
 AUTH_USER_MODEL = "accounts.User"
 
