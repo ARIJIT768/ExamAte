@@ -736,37 +736,49 @@ export const api = {
       onError?: (msg: string) => void;
     }
   ) => {
-    const token = getAccessToken();
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), LONG_TIMEOUT_MS) : null;
+    const startStreamRequest = async (retry = true): Promise<Response> => {
+      const token = getAccessToken();
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), LONG_TIMEOUT_MS) : null;
 
-    let res: Response;
-    try {
-      res = await fetch(`${API_BASE}/chat/conversations/${conversationId}/stream/`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Device-Fingerprint": getDeviceFingerprint(),
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          content: payload.prompt,
-          mode: payload.mode || "normal",
-          subject_id: payload.subject_id || null,
-          document_ids: payload.selected_document_ids || null,
-        }),
-        signal: controller?.signal,
-      });
-    } catch (err) {
-      const msg =
-        err instanceof Error && err.name === "AbortError"
-          ? "The assistant took too long to respond. Please try again."
-          : "Could not reach ExamAte servers. Check your connection.";
-      handlers.onError?.(msg);
-      throw new ApiError(msg, 408);
-    } finally {
+      let res: Response;
+      try {
+        res = await fetch(`${API_BASE}/chat/conversations/${conversationId}/stream/`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Device-Fingerprint": getDeviceFingerprint(),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            content: payload.prompt,
+            mode: payload.mode || "normal",
+            subject_id: payload.subject_id || null,
+            document_ids: payload.selected_document_ids || null,
+          }),
+          signal: controller?.signal,
+        });
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+        const msg =
+          err instanceof Error && err.name === "AbortError"
+            ? "The assistant took too long to respond. Please try again."
+            : "Could not reach ExamAte servers. Check your connection.";
+        handlers.onError?.(msg);
+        throw new ApiError(msg, 408);
+      }
       if (timer) clearTimeout(timer);
-    }
+
+      if (res.status === 401 && retry && getRefreshToken()) {
+        const newAccess = await refreshAccessToken();
+        if (newAccess) {
+          return startStreamRequest(false);
+        }
+      }
+      return res;
+    };
+
+    const res = await startStreamRequest(true);
     if (!res.ok) {
       const errText = await res.text();
       let cleanMsg = errText || "Streaming failed";
@@ -781,8 +793,9 @@ export const api = {
     }
     invalidateForMutation("/chat/");
 
+    let doneReceived = false;
     const processSseChunk = (chunk: string) => {
-      const lines = chunk.split("\n");
+      const lines = chunk.replace(/\r\n/g, "\n").split("\n");
       const eventLine = lines.find((l) => l.startsWith("event: "));
       const dataLine = lines.find((l) => l.startsWith("data: "));
       if (!eventLine || !dataLine) return;
@@ -796,6 +809,7 @@ export const api = {
         handlers.onError?.(errMsg);
         throw new Error(errMsg);
       } else if (eventName === "done") {
+        doneReceived = true;
         handlers.onDone(parsed);
       }
     };
@@ -803,8 +817,13 @@ export const api = {
     const reader = res.body?.getReader?.();
     if (!reader) {
       const fullText = await res.text();
-      for (const chunk of fullText.split("\n\n")) {
+      for (const chunk of fullText.replace(/\r\n/g, "\n").split("\n\n")) {
         processSseChunk(chunk);
+      }
+      if (!doneReceived) {
+        const msg = "The response ended unexpectedly. Please try again.";
+        handlers.onError?.(msg);
+        throw new ApiError(msg, 502);
       }
       return;
     }
@@ -815,11 +834,19 @@ export const api = {
       const { value, done } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split("\n\n");
+      const parts = buffer.replace(/\r\n/g, "\n").split("\n\n");
       buffer = parts.pop() || "";
       for (const chunk of parts) {
         processSseChunk(chunk);
       }
+    }
+    if (buffer.trim()) {
+      processSseChunk(buffer);
+    }
+    if (!doneReceived) {
+      const msg = "The response ended unexpectedly. Please try again.";
+      handlers.onError?.(msg);
+      throw new ApiError(msg, 502);
     }
   },
 

@@ -221,6 +221,8 @@ export function ChatScreen() {
   const streamBufRef = useRef("");
   const streamFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const justCreatedConvIdRef = useRef<string | null>(null);
+  const lastSyncedConvIdRef = useRef<string | null>(null);
+  const sendingRef = useRef(false);
 
   const cachedConvs = peekApiList<Conversation>("/chat/conversations/");
   const [conversations, setConversations] = useState<Conversation[]>(() => cachedConvs ?? []);
@@ -256,6 +258,11 @@ export function ChatScreen() {
   const [streamingText, setStreamingText] = useState("");
   const [composerFocused, setComposerFocused] = useState(false);
   const [sending, setSending] = useState(false);
+  const [failedTurn, setFailedTurn] = useState<{
+    prompt: string;
+    mode: ExamMode;
+    error: string;
+  } | null>(null);
   const [loading, setLoading] = useState(() => !cachedConvs);
   const [loadError, setLoadError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -341,12 +348,26 @@ export function ChatScreen() {
   }, [activeConvId]);
 
   useEffect(() => {
-    if (!activeConvId) return;
+    if (!activeConvId) {
+      lastSyncedConvIdRef.current = null;
+      return;
+    }
+    if (lastSyncedConvIdRef.current === activeConvId) {
+      return;
+    }
     const conv = conversations.find((c) => c.id === activeConvId);
-    if (conv?.subject) setSelectedSubject(conv.subject);
-    if (conv?.selected_document_ids?.length) {
+    if (!conv) return;
+    lastSyncedConvIdRef.current = activeConvId;
+    if (justCreatedConvIdRef.current === activeConvId) {
+      return;
+    }
+    setSelectedSubject(conv.subject || "");
+    if (conv.selected_document_ids?.length) {
       setSelectedDocs(conv.selected_document_ids);
       setSearchScope("selected_docs");
+    } else {
+      setSelectedDocs([]);
+      setSearchScope("all");
     }
   }, [activeConvId, conversations]);
 
@@ -398,8 +419,12 @@ export function ChatScreen() {
   const activeDocScope = searchScope === "selected_docs" ? selectedDocs : [];
 
   const handleNewChat = async () => {
+    lastSyncedConvIdRef.current = null;
+    justCreatedConvIdRef.current = null;
     setActiveConvId(null);
     setMessages([]);
+    setFailedTurn(null);
+    setStreamingText("");
     setHistoryOpen(false);
   };
 
@@ -430,9 +455,16 @@ export function ChatScreen() {
   const handleSend = async (overridePrompt?: string, overrideMode?: ExamMode) => {
     const cleanPrompt = (overridePrompt ?? prompt).trim();
     const activeMode = overrideMode ?? mode;
-    if (!cleanPrompt || sending) return;
+    if (!cleanPrompt || sendingRef.current) return;
 
+    if (activeMode === "evaluate" && !studentAnswer.trim()) {
+      showToast("Paste your written practice answer above before checking it.", "error");
+      return;
+    }
+
+    sendingRef.current = true;
     setSending(true);
+    setFailedTurn(null);
     streamBufRef.current = "";
     setStreamingText("");
 
@@ -447,6 +479,7 @@ export function ChatScreen() {
           selected_document_ids: activeDocScope,
         });
         justCreatedConvIdRef.current = created.id;
+        lastSyncedConvIdRef.current = created.id;
         setConversations((prev) => [created, ...prev]);
         convId = created.id;
         setActiveConvId(convId);
@@ -527,8 +560,17 @@ export function ChatScreen() {
       }
       streamBufRef.current = "";
       setStreamingText("");
-      showToast(err instanceof Error ? err.message : "Could not send message", "error");
+      if (optimisticUser) {
+        setMessages((prev) => prev.filter((m) => m.id !== optimisticUser?.id));
+      }
+      if (!overridePrompt) {
+        setPrompt(cleanPrompt);
+      }
+      const errMsg = err instanceof Error ? err.message : "Could not send message";
+      setFailedTurn({ prompt: cleanPrompt, mode: activeMode, error: errMsg });
+      showToast(errMsg, "error");
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -551,6 +593,7 @@ export function ChatScreen() {
     >
       <View style={[styles.historyHeader, { borderBottomColor: colors.border }]}>
         <Text style={[styles.historyTitle, { color: colors.text }]}>Recent Chats</Text>
+        {loading ? <ActivityIndicator size="small" color={colors.accent} /> : null}
       </View>
 
       <ScrollView contentContainerStyle={styles.historyScroll}>
@@ -730,13 +773,13 @@ export function ChatScreen() {
             </View>
           ) : null}
 
-          {loading ? (
-            <View style={[styles.threadScroll, styles.centerLoading]}>
-              <LoadingBlock label="Loading study assistant..." />
-            </View>
-          ) : loadError && conversations.length === 0 && messages.length === 0 ? (
+          {loadError && conversations.length === 0 && messages.length === 0 ? (
             <View style={[styles.threadScroll, styles.centerLoading, { paddingHorizontal: 16 }]}>
               <ErrorState message={loadError} onRetry={() => void loadWorkspace()} />
+            </View>
+          ) : loading && activeConvId && messages.length === 0 ? (
+            <View style={[styles.threadScroll, styles.centerLoading]}>
+              <LoadingBlock label="Loading study assistant..." />
             </View>
           ) : messages.length === 0 && !streamingText && !sending ? (
             <ScrollView
@@ -851,7 +894,6 @@ export function ChatScreen() {
               initialNumToRender={12}
               maxToRenderPerBatch={8}
               windowSize={9}
-              removeClippedSubviews={Platform.OS !== "web"}
               renderItem={({ item }) => (
                 <View style={styles.messageItemWrap}>
                   <ChatMessageRow
@@ -895,6 +937,31 @@ export function ChatScreen() {
               },
             ]}
           >
+            {failedTurn ? (
+              <View
+                style={[
+                  styles.retryBanner,
+                  { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
+                ]}
+              >
+                <Text
+                  selectable
+                  style={[styles.retryText, { color: colors.danger }]}
+                  numberOfLines={2}
+                >
+                  {failedTurn.error}
+                </Text>
+                <Pressable
+                  onPress={() => void handleSend(failedTurn.prompt, failedTurn.mode)}
+                  style={[styles.retryBtn, { backgroundColor: colors.danger }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry sending message"
+                >
+                  <Text style={styles.retryBtnText}>Retry</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
             <View
               style={[
                 styles.composerBox,
@@ -1047,35 +1114,33 @@ export function ChatScreen() {
                 </View>
 
                 <View style={styles.toolbarRight}>
+                  <Text style={[styles.costHint, { color: colors.textMuted }]}>
+                    {activeModeCost} {activeModeCost === 1 ? "pt" : "pts"}
+                  </Text>
                   {!isSheetMobile ? (
-                    <>
-                      <Text style={[styles.costHint, { color: colors.textMuted }]}>
-                        {activeModeCost} {activeModeCost === 1 ? "pt" : "pts"}
-                      </Text>
-                      <Pressable
-                        onPress={() => setLiveReply((v) => !v)}
-                        accessibilityRole="button"
-                        accessibilityLabel={liveReply ? "Live streaming enabled" : "Instant reply enabled"}
-                        accessibilityState={{ selected: liveReply }}
-                        hitSlop={6}
+                    <Pressable
+                      onPress={() => setLiveReply((v) => !v)}
+                      accessibilityRole="button"
+                      accessibilityLabel={liveReply ? "Live streaming enabled" : "Instant reply enabled"}
+                      accessibilityState={{ selected: liveReply }}
+                      hitSlop={6}
+                      style={[
+                        styles.liveToggle,
+                        {
+                          borderColor: liveReply ? colors.accentSoftStrong : colors.border,
+                          backgroundColor: liveReply ? colors.accentSoft : "transparent",
+                        },
+                      ]}
+                    >
+                      <Text
                         style={[
-                          styles.liveToggle,
-                          {
-                            borderColor: liveReply ? colors.accentSoftStrong : colors.border,
-                            backgroundColor: liveReply ? colors.accentSoft : "transparent",
-                          },
+                          styles.liveToggleText,
+                          { color: liveReply ? colors.accent : colors.textMuted },
                         ]}
                       >
-                        <Text
-                          style={[
-                            styles.liveToggleText,
-                            { color: liveReply ? colors.accent : colors.textMuted },
-                          ]}
-                        >
-                          {liveReply ? "Live" : "Instant"}
-                        </Text>
-                      </Pressable>
-                    </>
+                        {liveReply ? "Live" : "Instant"}
+                      </Text>
+                    </Pressable>
                   ) : null}
 
                   <Pressable
@@ -1114,7 +1179,16 @@ export function ChatScreen() {
           onRequestClose={() => setHistoryOpen(false)}
         >
           <View style={styles.drawerBackdrop}>
-            <View style={[styles.drawerPanel, { backgroundColor: colors.bg }]}>
+            <View
+              style={[
+                styles.drawerPanel,
+                {
+                  backgroundColor: colors.bg,
+                  paddingTop: Math.max(8, insets.top),
+                  paddingBottom: Math.max(8, insets.bottom),
+                },
+              ]}
+            >
               <Pressable
                 onPress={() => setHistoryOpen(false)}
                 accessibilityRole="button"
@@ -1155,14 +1229,24 @@ export function ChatScreen() {
           >
             <View style={[styles.sourcesHeader, { borderBottomColor: colors.border }]}>
               <Text style={[styles.sourcesTitle, { color: colors.text }]}>Search Scope</Text>
-              <Pressable
-                onPress={() => setSourcesModalOpen(false)}
-                accessibilityRole="button"
-                accessibilityLabel="Close search scope"
-                hitSlop={10}
-              >
-                <X size={18} color={colors.textMuted} strokeWidth={1.75} />
-              </Pressable>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <Pressable
+                  onPress={() => setSourcesModalOpen(false)}
+                  style={[styles.scopeDonePill, { backgroundColor: colors.accent }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Apply search scope"
+                >
+                  <Text style={styles.scopeDoneText}>Done</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setSourcesModalOpen(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close search scope"
+                  hitSlop={10}
+                >
+                  <X size={18} color={colors.textMuted} strokeWidth={1.75} />
+                </Pressable>
+              </View>
             </View>
 
             <View style={styles.scopeChoices}>
@@ -1671,7 +1755,47 @@ const styles = StyleSheet.create({
   },
   costHint: {
     fontSize: 11.5,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  retryBanner: {
+    maxWidth: 820,
+    width: "100%",
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
+  retryText: {
+    flex: 1,
+    fontSize: 12.5,
     fontWeight: "500",
+  },
+  retryBtn: {
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  retryBtnText: {
+    color: "#ffffff",
+    fontSize: 12.5,
+    fontWeight: "600",
+  },
+  scopeDonePill: {
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  scopeDoneText: {
+    color: "#ffffff",
+    fontSize: 12.5,
+    fontWeight: "600",
   },
   uploadPdfBtn: {
     flexDirection: "row",

@@ -504,4 +504,81 @@ describe("ExamAte React Native Screens", () => {
 
     fetchMock.mockRestore();
   });
+
+  it("handles AI Tutor send failure with Retry recovery without leaving orphaned messages", async () => {
+    jest.spyOn(api, "getConversations").mockResolvedValue([
+      {
+        id: "conv1",
+        title: "DAA Prep",
+        subject: null,
+        subject_name: null,
+        subject_code: null,
+        selected_document_ids: [],
+        message_count: 0,
+        last_message_preview: "",
+        created_at: "2026-12-28T00:00:00Z",
+        updated_at: "2026-12-28T00:00:00Z",
+      },
+    ]);
+    jest.spyOn(api, "getSubjects").mockResolvedValue([]);
+    jest.spyOn(api, "getDocuments").mockResolvedValue([]);
+    jest.spyOn(api, "getSharedDocuments").mockResolvedValue([]);
+    jest.spyOn(api, "getMessages").mockResolvedValue([]);
+
+    const streamSpy = jest
+      .spyOn(api, "streamMessage")
+      .mockRejectedValueOnce(new Error("Temporary provider busy"))
+      .mockImplementationOnce(async (_convId, _payload, handlers) => {
+        handlers.onToken("BFS uses a queue.");
+        handlers.onDone({
+          user_message: {
+            id: "u-msg-1",
+            conversation: "conv1",
+            sender: "user",
+            content: "Explain BFS",
+            mode: "normal",
+            ai_model: "",
+            has_sufficient_context: true,
+            sources: [],
+            created_at: "2026-12-28T00:00:01Z",
+          },
+          assistant_message: {
+            id: "a-msg-1",
+            conversation: "conv1",
+            sender: "assistant",
+            content: "BFS uses a queue.",
+            mode: "normal",
+            ai_model: "gemini",
+            has_sufficient_context: true,
+            sources: [],
+            created_at: "2026-12-28T00:00:02Z",
+          },
+        });
+      });
+
+    await wrap(<ChatScreen />);
+
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText(/Ask anything from your notes/i)).toBeTruthy();
+    });
+
+    await fireEvent.changeText(
+      screen.getByPlaceholderText(/Ask anything from your notes/i),
+      "Explain BFS"
+    );
+    await fireEvent.press(screen.getByLabelText("Send question"));
+
+    await waitFor(() => {
+      expect(screen.getByText("Temporary provider busy")).toBeTruthy();
+      expect(screen.getByLabelText("Retry sending message")).toBeTruthy();
+    });
+
+    await fireEvent.press(screen.getByLabelText("Retry sending message"));
+
+    await waitFor(() => {
+      expect(screen.getByText("BFS uses a queue.")).toBeTruthy();
+      expect(screen.queryByLabelText("Retry sending message")).toBeNull();
+    });
+    expect(streamSpy).toHaveBeenCalledTimes(2);
+  });
 });

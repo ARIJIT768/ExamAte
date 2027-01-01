@@ -122,6 +122,10 @@ export function AppShell({
   }, []);
 
   const navigateTo = (route: RouteName) => {
+    setDrawerOpen(false);
+    if (route === activeRoute) {
+      return;
+    }
     if (
       Platform.OS === "web" &&
       typeof document !== "undefined" &&
@@ -129,7 +133,6 @@ export function AppShell({
     ) {
       document.activeElement.blur();
     }
-    setDrawerOpen(false);
     navigation.navigate(route as never);
   };
 
