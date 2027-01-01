@@ -41,6 +41,11 @@ def delete_private_file(document) -> None:
     document.file.delete(save=False)
 
 
+def safe_header_filename(filename: str) -> str:
+    base = Path(filename or "document.pdf").name
+    return base.replace('"', "").replace(";", "").replace("\r", "").replace("\n", "") or "document.pdf"
+
+
 def get_presigned_download_url(file_field, filename: str, expires_in: int | None = None) -> str | None:
     """
     Generate a short-lived presigned URL when using private S3/R2 object storage.
@@ -58,7 +63,7 @@ def get_presigned_download_url(file_field, filename: str, expires_in: int | None
                 Params={
                     "Bucket": storage.bucket_name,
                     "Key": file_field.name,
-                    "ResponseContentDisposition": f'inline; filename="{filename}"',
+                    "ResponseContentDisposition": f'inline; filename="{safe_header_filename(filename)}"',
                 },
                 ExpiresIn=ttl,
             )

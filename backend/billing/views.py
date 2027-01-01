@@ -137,12 +137,16 @@ class RazorpayWebhookView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        secret = getattr(settings, "RAZORPAY_WEBHOOK_SECRET", "")
+        secret = getattr(settings, "RAZORPAY_WEBHOOK_SECRET", "").strip()
+        if not secret:
+            return Response(
+                {"detail": "Payment webhook verification is not configured."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         sig = request.headers.get("X-Razorpay-Signature", "")
-        if secret:
-            expected = hmac.new(secret.encode("utf-8"), request.body, hashlib.sha256).hexdigest()
-            if not hmac.compare_digest(expected, sig):
-                return Response({"detail": "Invalid webhook signature."}, status=status.HTTP_400_BAD_REQUEST)
+        expected = hmac.new(secret.encode("utf-8"), request.body, hashlib.sha256).hexdigest()
+        if not sig or not hmac.compare_digest(expected, sig):
+            return Response({"detail": "Invalid webhook signature."}, status=status.HTTP_400_BAD_REQUEST)
 
         order_id = request.data.get("order_id")
         payment_id = request.data.get("payment_id", "")

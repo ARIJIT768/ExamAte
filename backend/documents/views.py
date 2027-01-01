@@ -20,7 +20,12 @@ from .serializers import (
     RevokeShareSerializer,
     ShareDocumentSerializer,
 )
-from .storage import delete_private_file, get_presigned_download_url, resolve_local_path_if_applicable
+from .storage import (
+    delete_private_file,
+    get_presigned_download_url,
+    resolve_local_path_if_applicable,
+    safe_header_filename,
+)
 from .tasks import process_document_task
 
 logger = logging.getLogger(__name__)
@@ -168,7 +173,7 @@ class DocumentDownloadView(APIView):
         else:
             response = FileResponse(doc.file.open("rb"), content_type="application/pdf")
 
-        response["Content-Disposition"] = f'inline; filename="{doc.original_filename}"'
+        response["Content-Disposition"] = f'inline; filename="{safe_header_filename(doc.original_filename)}"'
         return response
 
 

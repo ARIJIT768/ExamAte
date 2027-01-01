@@ -175,6 +175,23 @@ def test_regulations_units_malware_ocr_streaming_and_billing(monkeypatch, settin
     from rest_framework.test import APIClient
 
     wh_client = APIClient()
+
+    # Security check: empty secret or invalid signature must NEVER upgrade a user
+    settings.RAZORPAY_WEBHOOK_SECRET = ""
+    unconfigured_res = wh_client.post("/api/billing/webhook/", data=webhook_payload, content_type="application/json")
+    assert unconfigured_res.status_code == 503
+    assert get_or_create_usage_account(student_a).plan_tier == "free"
+
+    settings.RAZORPAY_WEBHOOK_SECRET = "test_secret_123"
+    bad_sig_res = wh_client.post(
+        "/api/billing/webhook/",
+        data=webhook_payload,
+        content_type="application/json",
+        HTTP_X_RAZORPAY_SIGNATURE="invalid_sig",
+    )
+    assert bad_sig_res.status_code == 400
+    assert get_or_create_usage_account(student_a).plan_tier == "free"
+
     wh_res = wh_client.post(
         "/api/billing/webhook/",
         data=webhook_payload,

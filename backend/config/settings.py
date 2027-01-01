@@ -192,10 +192,6 @@ if DEBUG:
     CORS_ALLOWED_ORIGIN_REGEXES = [
         r"^http://(localhost|127\.0\.0\.1)(:\d+)?$",
     ]
-elif env_bool("RENDER", False) or bool(RENDER_EXTERNAL_HOSTNAME):
-    CORS_ALLOWED_ORIGIN_REGEXES = [
-        r"^https://[a-zA-Z0-9-]+\.onrender\.com$",
-    ]
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOW_HEADERS = [
     *default_headers,
@@ -270,6 +266,11 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "University-aware study & mock examination platform API for MAKAUT students.",
     "VERSION": "2.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "SERVE_PERMISSIONS": (
+        ["rest_framework.permissions.AllowAny"]
+        if DEBUG
+        else ["accounts.permissions.IsAdminRole"]
+    ),
 }
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")

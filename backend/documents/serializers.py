@@ -170,6 +170,11 @@ class DocumentUploadSerializer(serializers.Serializer):
             uploaded.seek(pos)
         content_sha256 = sha256.hexdigest()
 
+        user = self.context["request"].user
+        requested_visibility = validated_data.get("visibility", Document.Visibility.PRIVATE)
+        is_privileged = bool(user.is_superuser or getattr(user, "role", "student") in ("admin", "instructor"))
+        approved_group = bool(validated_data.get("group_share_approved", False)) if is_privileged else False
+
         document = Document.objects.create(
             owner=user,
             original_filename=clean_original,
@@ -184,8 +189,8 @@ class DocumentUploadSerializer(serializers.Serializer):
             semester=semester,
             subject=subject,
             description=validated_data.get("description", "").strip(),
-            visibility=validated_data.get("visibility", Document.Visibility.PRIVATE),
-            group_share_approved=bool(validated_data.get("group_share_approved", False)),
+            visibility=requested_visibility if (requested_visibility != Document.Visibility.GROUP or is_privileged) else Document.Visibility.PRIVATE,
+            group_share_approved=approved_group,
             rights_attested=bool(validated_data.get("rights_attested", True)),
             rights_attested_at=timezone.now(),
             malware_scan_status=Document.MalwareScanStatus.CLEAN,

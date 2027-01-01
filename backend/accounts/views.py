@@ -74,6 +74,11 @@ class LogoutView(APIView):
         serializer.is_valid(raise_exception=True)
         try:
             token = RefreshToken(serializer.validated_data["refresh"])
+            if str(token.payload.get("user_id", "")) != str(request.user.id):
+                return Response(
+                    {"detail": "You cannot revoke another user's token."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             token.blacklist()
         except TokenError:
             return Response(
@@ -85,6 +90,7 @@ class LogoutView(APIView):
 
 class VerifyEmailView(APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [DeviceFingerprintThrottle, CampusSoftIPThrottle]
 
     def post(self, request):
         serializer = VerifyEmailSerializer(data=request.data)
