@@ -4,10 +4,10 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Download, FileText, MessageSquare } from "lucide-react-native";
 import { AppShell } from "../components/AppShell";
-import { AppButton, Badge, Card, EmptyState, LoadingBlock, PageHeader } from "../components/ui";
+import { AppButton, Badge, Card, EmptyState, ErrorState, LoadingBlock, PageHeader } from "../components/ui";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import { api } from "../lib/api";
+import { api, peekApiList } from "../lib/api";
 import type { DocumentItem } from "../types";
 import type { RootStackParamList } from "../navigation/types";
 
@@ -15,13 +15,18 @@ export function SharedDocumentsScreen() {
   const { colors } = useTheme();
   const { showToast } = useToast();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const [docs, setDocs] = useState<DocumentItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedShared = peekApiList<DocumentItem>("/documents/shared/");
+  const [docs, setDocs] = useState<DocumentItem[]>(() => cachedShared ?? []);
+  const [loading, setLoading] = useState(() => !cachedShared);
+  const [loadError, setLoadError] = useState("");
 
   const loadShared = useCallback(async () => {
+    setLoadError("");
     try {
       const list = await api.getSharedDocuments();
       setDocs(list);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load shared materials.");
     } finally {
       setLoading(false);
     }
@@ -45,14 +50,17 @@ export function SharedDocumentsScreen() {
   };
 
   return (
-    <AppShell activeRoute="SharedDocuments">
+    <AppShell activeRoute="SharedDocuments" mobileTitle="Shared Notes">
       <PageHeader
         title="Shared With Me"
         subtitle="Class notes and study papers shared directly with you or approved for your university group."
+        hideOnMobile
       />
 
       {loading ? (
         <LoadingBlock label="Loading shared materials..." />
+      ) : loadError && docs.length === 0 ? (
+        <ErrorState message={loadError} onRetry={() => void loadShared()} />
       ) : docs.length === 0 ? (
         <EmptyState
           title="No shared materials yet"

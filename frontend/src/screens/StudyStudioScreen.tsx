@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { CheckCircle2, Layers, Printer, RotateCw, Trash2 } from "lucide-react-native";
 import { AppShell } from "../components/AppShell";
@@ -9,6 +9,7 @@ import {
   Badge,
   Card,
   EmptyState,
+  ErrorState,
   InputField,
   LoadingBlock,
   PageHeader,
@@ -19,7 +20,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import { api } from "../lib/api";
+import { api, peekApiList } from "../lib/api";
 import type { AnswerEvaluation, FlashcardSet, GeneratedNote, Subject } from "../types";
 import type { RootStackParamList } from "../navigation/types";
 import { RADIUS } from "../theme/colors";
@@ -51,21 +52,32 @@ export function StudyStudioScreen() {
   const { colors } = useTheme();
   const { showToast } = useToast();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const route = useRoute<RouteProp<RootStackParamList, "StudyStudio">>();
 
-  const [tab, setTab] = useState<StudioTab>("notes");
-  const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [subjectId, setSubjectId] = useState("");
+  const [tab, setTab] = useState<StudioTab>(route.params?.tab || "notes");
+  const cachedNotes = peekApiList<GeneratedNote>("/generators/notes/");
+  const cachedSets = peekApiList<FlashcardSet>("/generators/flashcards/");
+  const cachedEvals = peekApiList<AnswerEvaluation>("/generators/evaluations/");
+  const [subjects, setSubjects] = useState<Subject[]>(() =>
+    peekApiList<Subject>(
+      user?.profile?.current_semester
+        ? `/academics/subjects/?semester=${user.profile.current_semester}`
+        : "/academics/subjects/"
+    ) ?? []
+  );
+  const [subjectId, setSubjectId] = useState(route.params?.subjectId || "");
   const [topic, setTopic] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedNotes && !cachedSets);
+  const [loadError, setLoadError] = useState("");
   const [working, setWorking] = useState(false);
 
   // Notes state
-  const [notes, setNotes] = useState<GeneratedNote[]>([]);
-  const [activeNote, setActiveNote] = useState<GeneratedNote | null>(null);
+  const [notes, setNotes] = useState<GeneratedNote[]>(() => cachedNotes ?? []);
+  const [activeNote, setActiveNote] = useState<GeneratedNote | null>(() => cachedNotes?.[0] ?? null);
 
   // Flashcards state
-  const [sets, setSets] = useState<FlashcardSet[]>([]);
-  const [activeSet, setActiveSet] = useState<FlashcardSet | null>(null);
+  const [sets, setSets] = useState<FlashcardSet[]>(() => cachedSets ?? []);
+  const [activeSet, setActiveSet] = useState<FlashcardSet | null>(() => cachedSets?.[0] ?? null);
   const [cardCount, setCardCount] = useState("8");
   const [cardIndex, setCardIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -74,9 +86,10 @@ export function StudyStudioScreen() {
   const [evalQuestion, setEvalQuestion] = useState("");
   const [evalAnswer, setEvalAnswer] = useState("");
   const [evalMaxMarks, setEvalMaxMarks] = useState("10");
-  const [evaluations, setEvaluations] = useState<AnswerEvaluation[]>([]);
+  const [evaluations, setEvaluations] = useState<AnswerEvaluation[]>(() => cachedEvals ?? []);
 
   const loadAll = useCallback(async () => {
+    setLoadError("");
     try {
       const [subjList, noteList, setList, evalList] = await Promise.all([
         api.getSubjects(
@@ -89,16 +102,18 @@ export function StudyStudioScreen() {
         api.getEvaluations(),
       ]);
       setSubjects(subjList);
-      if (subjList[0] && !subjectId) setSubjectId(subjList[0].id);
+      if (subjList[0]) setSubjectId((prev) => prev || subjList[0].id);
       setNotes(noteList);
-      if (noteList[0] && !activeNote) setActiveNote(noteList[0]);
+      if (noteList[0]) setActiveNote((prev) => prev || noteList[0]);
       setSets(setList);
-      if (setList[0] && !activeSet) setActiveSet(setList[0]);
+      if (setList[0]) setActiveSet((prev) => prev || setList[0]);
       setEvaluations(evalList);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load your study studio.");
     } finally {
       setLoading(false);
     }
-  }, [activeNote, activeSet, subjectId, user?.profile?.current_semester]);
+  }, [user?.profile?.current_semester]);
 
   useEffect(() => {
     void loadAll();
@@ -221,13 +236,15 @@ export function StudyStudioScreen() {
   const masteredCount = activeSet ? activeSet.cards.filter((c) => c.mastered).length : 0;
 
   return (
-    <AppShell activeRoute="StudyStudio">
+    <AppShell activeRoute="StudyStudio" mobileTitle="Study Studio">
       <PageHeader
         title="Notes & Flashcards"
         subtitle="Create concise revision guides, practice active-recall cards, and check written answers."
+        hideOnMobile
       />
 
       <SelectChips
+        horizontal
         options={STUDIO_TABS}
         value={tab}
         onChange={(v) => setTab(v as StudioTab)}
@@ -235,6 +252,8 @@ export function StudyStudioScreen() {
 
       {loading ? (
         <LoadingBlock label="Loading your study sets..." />
+      ) : loadError && notes.length === 0 && sets.length === 0 ? (
+        <ErrorState message={loadError} onRetry={() => void loadAll()} />
       ) : tab === "notes" ? (
         <View style={styles.sectionGap}>
           <Card>

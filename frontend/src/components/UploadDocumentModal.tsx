@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as DocumentPicker from "expo-document-picker";
 import { CheckSquare, FileUp, Square, X } from "lucide-react-native";
 import { api, type UploadFilePayload } from "../lib/api";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
+import { useReducedMotion } from "../lib/useReducedMotion";
 import type { Subject } from "../types";
 import { RADIUS } from "../theme/colors";
 import { AppButton, InputField, SelectDropdown } from "./ui";
@@ -33,6 +35,10 @@ export function UploadDocumentModal({
   const { user } = useAuth();
   const { colors } = useTheme();
   const { showToast } = useToast();
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
+  const isSheetMobile = width < 720;
 
   const [pickedFile, setPickedFile] = useState<UploadFilePayload | null>(null);
   const [pickedLabel, setPickedLabel] = useState("");
@@ -114,11 +120,24 @@ export function UploadDocumentModal({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View
+    <Modal
+      visible={visible}
+      transparent
+      animationType={reducedMotion ? "none" : isSheetMobile ? "slide" : "fade"}
+      onRequestClose={onClose}
+    >
+      <Pressable
+        style={[styles.backdrop, isSheetMobile && styles.backdropMobile]}
+        onPress={onClose}
+      >
+        <Pressable
+          onPress={(e) => e.stopPropagation()}
           style={[
             styles.card,
+            isSheetMobile && [
+              styles.cardMobile,
+              { paddingBottom: Math.max(18, insets.bottom + 8) },
+            ],
             { backgroundColor: colors.bgCard, borderColor: colors.border },
           ]}
         >
@@ -211,8 +230,8 @@ export function UploadDocumentModal({
               onPress={handleSubmit}
             />
           </View>
-        </View>
-      </View>
+        </Pressable>
+      </Pressable>
     </Modal>
   );
 }
@@ -225,14 +244,26 @@ const styles = StyleSheet.create({
     alignItems: "center",
     padding: 16,
   },
+  backdropMobile: {
+    justifyContent: "flex-end",
+    padding: 0,
+  },
   card: {
     width: "100%",
     maxWidth: 520,
     maxHeight: "90%",
     borderRadius: RADIUS.lg,
+    borderCurve: "continuous",
     borderWidth: 1,
     padding: 18,
     gap: 14,
+  },
+  cardMobile: {
+    maxWidth: "100%",
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
   },
   header: {
     flexDirection: "row",

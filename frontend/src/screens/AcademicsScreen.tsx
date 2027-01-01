@@ -1,20 +1,27 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { ChevronDown, ChevronUp } from "lucide-react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { ChevronRight } from "lucide-react-native";
 import { AppShell } from "../components/AppShell";
 import {
   AppButton,
   Badge,
   Card,
+  EmptyState,
+  ErrorState,
   LoadingBlock,
+  OfflineBanner,
   PageHeader,
   ResponsiveGrid,
+  SearchInput,
   SelectDropdown,
 } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import { api } from "../lib/api";
+import { api, peekApiList } from "../lib/api";
+import type { RootStackParamList } from "../navigation/types";
 import type { Course, ExamPattern, Semester, Subject } from "../types";
 import { RADIUS } from "../theme/colors";
 
@@ -22,19 +29,33 @@ export function AcademicsScreen() {
   const { user, refreshProfile } = useAuth();
   const { colors } = useTheme();
   const { showToast } = useToast();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
-  const [courses, setCourses] = useState<Course[]>([]);
+  const cachedCourses = peekApiList<Course>(
+    user?.profile?.university
+      ? `/academics/courses/?university=${user.profile.university}`
+      : "/academics/courses/"
+  );
+  const [courses, setCourses] = useState<Course[]>(() => cachedCourses ?? []);
   const [semesters, setSemesters] = useState<Semester[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [patterns, setPatterns] = useState<ExamPattern[]>([]);
+  const [patterns, setPatterns] = useState<ExamPattern[]>(() =>
+    peekApiList<ExamPattern>(
+      user?.profile?.university
+        ? `/academics/exam-patterns/?university=${user.profile.university}`
+        : "/academics/exam-patterns/"
+    ) ?? []
+  );
 
   const [courseId, setCourseId] = useState(user?.profile?.course || "");
   const [semesterId, setSemesterId] = useState(user?.profile?.current_semester || "");
-  const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [subjectQuery, setSubjectQuery] = useState("");
+  const [loading, setLoading] = useState(() => !cachedCourses);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const loadAcademics = useCallback(async () => {
+    setLoadError("");
     try {
       const [courseList, patList] = await Promise.all([
         api.getCourses(user?.profile?.university || undefined),
@@ -42,12 +63,13 @@ export function AcademicsScreen() {
       ]);
       setCourses(courseList);
       setPatterns(patList);
-      const initialCourse = courseId || courseList[0]?.id || "";
-      if (initialCourse && !courseId) setCourseId(initialCourse);
+      if (courseList[0]) setCourseId((prev) => prev || courseList[0].id);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load subjects.");
     } finally {
       setLoading(false);
     }
-  }, [courseId, user?.profile?.university]);
+  }, [user?.profile?.university]);
 
   useEffect(() => {
     void loadAcademics();
@@ -90,11 +112,22 @@ export function AcademicsScreen() {
     }
   };
 
+  const filteredSubjects = useMemo(() => {
+    const q = subjectQuery.trim().toLowerCase();
+    if (!q) return subjects;
+    return subjects.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.code.toLowerCase().includes(q)
+    );
+  }, [subjectQuery, subjects]);
+
   return (
-    <AppShell activeRoute="Academics">
+    <AppShell activeRoute="Academics" mobileTitle="Study">
       <PageHeader
         title="Subjects & Syllabus"
         subtitle="Browse your official units, exam weightage, and university question paper formats."
+        hideOnMobile
         right={
           <AppButton
             title={saving ? "Saving..." : "Set as My Semester"}
@@ -106,9 +139,17 @@ export function AcademicsScreen() {
 
       {loading ? (
         <LoadingBlock label="Loading course syllabus..." />
+      ) : loadError && subjects.length === 0 && courses.length === 0 ? (
+        <ErrorState message={loadError} onRetry={() => void loadAcademics()} />
       ) : (
         <>
+          <OfflineBanner visible={Boolean(loadError)} />
           <Card>
+            <SearchInput
+              placeholder="Filter subjects by name or code..."
+              value={subjectQuery}
+              onChangeText={setSubjectQuery}
+            />
             <ResponsiveGrid minItemWidth={240}>
               {courses.length > 0 ? (
                 <SelectDropdown
@@ -131,65 +172,37 @@ export function AcademicsScreen() {
             </ResponsiveGrid>
           </Card>
 
-          <View style={styles.list}>
-            {subjects.map((sub) => {
-              const open = expandedSubject === sub.id;
-              return (
+          {filteredSubjects.length === 0 ? (
+            <EmptyState
+              title="No subjects match your filter"
+              description="Try another semester or clear your search query."
+            />
+          ) : (
+            <View style={styles.list}>
+              {filteredSubjects.map((sub) => (
                 <Card key={sub.id}>
                   <Pressable
-                    onPress={() => setExpandedSubject(open ? null : sub.id)}
+                    onPress={() => navigation.navigate("SubjectDetail", { subjectId: sub.id })}
                     style={styles.subHeader}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${sub.code} ${sub.name}`}
                   >
                     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                       <Text style={[styles.subTitle, { color: colors.text }]}>
                         {sub.code} · {sub.name}
                       </Text>
                       <Text style={[styles.subMeta, { color: colors.textMuted }]}>
-                        Credits: {sub.credits} {sub.is_elective ? "· Elective" : "· Core"}
+                        {sub.semester_name} · Credits: {sub.credits}{" "}
+                        {sub.is_elective ? "· Elective" : "· Core"}
                       </Text>
                     </View>
                     <Badge label={`${sub.units?.length || 0} Units`} tone="accent" />
-                    {open ? (
-                      <ChevronUp size={18} color={colors.textMuted} strokeWidth={1.65} />
-                    ) : (
-                      <ChevronDown size={18} color={colors.textMuted} strokeWidth={1.65} />
-                    )}
+                    <ChevronRight size={18} color={colors.textMuted} strokeWidth={1.65} />
                   </Pressable>
-
-                  {open ? (
-                    <View style={styles.unitsBox}>
-                      {sub.description ? (
-                        <Text style={[styles.subDesc, { color: colors.textMuted }]}>
-                          {sub.description}
-                        </Text>
-                      ) : null}
-                      {(sub.units || []).map((unit) => (
-                        <View
-                          key={unit.id}
-                          style={[
-                            styles.unitCard,
-                            { backgroundColor: colors.bgElevated, borderColor: colors.border },
-                          ]}
-                        >
-                          <View style={styles.unitTop}>
-                            <Text style={[styles.unitTitle, { color: colors.text }]}>
-                              Unit {unit.unit_number}: {unit.title}
-                            </Text>
-                            <Badge label={`${unit.weightage_percent}% weightage`} />
-                          </View>
-                          {unit.topics?.length > 0 ? (
-                            <Text style={[styles.topicsText, { color: colors.textMuted }]}>
-                              {unit.topics.join(" · ")}
-                            </Text>
-                          ) : null}
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
                 </Card>
-              );
-            })}
-          </View>
+              ))}
+            </View>
+          )}
 
           {patterns.length > 0 ? (
             <Card>

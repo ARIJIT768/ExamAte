@@ -78,6 +78,8 @@ services:
         value: "@cf/meta/llama-3.1-8b-instruct"
       - key: CLOUDFLARE_EMBEDDING_MODEL
         value: "@cf/baai/bge-base-en-v1.5"
+      - key: EMBEDDING_MODEL_NAME
+        value: "@cf/baai/bge-base-en-v1.5"
       - key: OPENROUTER_API_KEY
         sync: false
       - key: OPENROUTER_MODEL

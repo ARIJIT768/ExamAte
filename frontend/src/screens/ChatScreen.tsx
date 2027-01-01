@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -11,13 +13,16 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useRoute, type RouteProp } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import {
   ArrowUp,
   BookOpen,
   CheckSquare,
   FileSearch,
   FolderUp,
+  Menu,
   PanelLeft,
   Search,
   SlidersHorizontal,
@@ -30,16 +35,17 @@ import { AppShell } from "../components/AppShell";
 import { BrandMark } from "../components/BrandMark";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { MarkdownBlock } from "../components/MarkdownBlock";
+import { SourceDetailModal } from "../components/SourceDetailModal";
 import { UploadDocumentModal } from "../components/UploadDocumentModal";
-import { LoadingBlock, ResponsiveGrid, SelectDropdown, type SelectOption } from "../components/ui";
+import { ErrorState, LoadingBlock, ResponsiveGrid, SelectDropdown, type SelectOption } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import { api } from "../lib/api";
+import { api, peekApiList } from "../lib/api";
 import { useReducedMotion } from "../lib/useReducedMotion";
-import type { ChatMessage, Conversation, DocumentItem, ExamMode, Subject } from "../types";
+import type { ChatMessage, Conversation, DocumentItem, ExamMode, MessageSource, Subject } from "../types";
 import type { RootStackParamList } from "../navigation/types";
-import { RADIUS } from "../theme/colors";
+import { RADIUS, type ThemePalette } from "../theme/colors";
 
 const SEARCH_MODES: Array<SelectOption & { value: ExamMode; cost: number }> = [
   {
@@ -126,25 +132,120 @@ function groundingBadge(status?: ChatMessage["grounding_status"]): {
   return { label: "Verified", tone: "default" };
 }
 
+const ChatMessageRow = React.memo(function ChatMessageRow({
+  msg,
+  isWide,
+  colors,
+  onSelectSource,
+}: {
+  msg: ChatMessage;
+  isWide: boolean;
+  colors: ThemePalette;
+  onSelectSource: (src: MessageSource) => void;
+}) {
+  const isUser = msg.sender === "user";
+  const badge = groundingBadge(msg.grounding_status);
+
+  if (isUser) {
+    return (
+      <View
+        style={[
+          styles.userBubble,
+          {
+            maxWidth: isWide ? "78%" : "86%",
+            backgroundColor: colors.accentSoft,
+            borderColor: colors.accentSoftStrong,
+          },
+        ]}
+      >
+        <Text selectable style={[styles.userMsgText, { color: colors.text }]}>
+          {msg.content}
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.assistantTurn}>
+      <View style={styles.assistantHeader}>
+        <Text style={[styles.assistantName, { color: colors.text }]}>ExamAte</Text>
+        <Text style={[styles.assistantGrounding, { color: colors.textMuted }]}>
+          {badge.label}
+        </Text>
+      </View>
+
+      <View style={styles.assistantBody}>
+        <MarkdownBlock content={msg.content} />
+      </View>
+
+      {msg.sources?.length > 0 ? (
+        <View style={styles.citationsRow}>
+          {msg.sources.map((src, idx) => (
+            <Pressable
+              key={idx}
+              onPress={() => onSelectSource(src)}
+              accessibilityRole="button"
+              accessibilityLabel={`View source ${src.document_name} page ${src.page_number}`}
+              style={({ pressed }) => [
+                styles.citationPill,
+                {
+                  backgroundColor: pressed ? colors.accentSoft : colors.bgCard,
+                  borderColor: pressed ? colors.accent : colors.border,
+                },
+              ]}
+            >
+              <FileSearch size={12} color={colors.accent} strokeWidth={1.7} />
+              <Text style={[styles.citationText, { color: colors.textMuted }]}>
+                {src.document_name} · p.{src.page_number}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+});
+
 export function ChatScreen() {
   const route = useRoute<RouteProp<RootStackParamList, "Chat">>();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { user } = useAuth();
   const { colors } = useTheme();
   const { showToast } = useToast();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
-  const isWide = width >= 1020;
+  const isWide = width >= 960;
   const isSheetMobile = width < 720;
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const listRef = useRef<FlatList<ChatMessage>>(null);
+  const streamBufRef = useRef("");
+  const streamFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const justCreatedConvIdRef = useRef<string | null>(null);
 
-  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const cachedConvs = peekApiList<Conversation>("/chat/conversations/");
+  const [conversations, setConversations] = useState<Conversation[]>(() => cachedConvs ?? []);
   const [activeConvId, setActiveConvId] = useState<string | null>(
-    route.params?.conversationId || null
+    () => route.params?.conversationId || (!route.params?.initialPrompt ? cachedConvs?.[0]?.id ?? null : null)
   );
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [docs, setDocs] = useState<DocumentItem[]>([]);
-  const [selectedSubject, setSelectedSubject] = useState("");
+  const activeConvIdRef = useRef<string | null>(activeConvId);
+  activeConvIdRef.current = activeConvId;
+
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    activeConvId ? peekApiList<ChatMessage>(`/chat/conversations/${activeConvId}/messages/`) ?? [] : []
+  );
+  const [subjects, setSubjects] = useState<Subject[]>(() =>
+    peekApiList<Subject>(
+      user?.profile?.current_semester
+        ? `/academics/subjects/?semester=${user.profile.current_semester}`
+        : "/academics/subjects/"
+    ) ?? []
+  );
+  const [docs, setDocs] = useState<DocumentItem[]>(() => {
+    const own = peekApiList<DocumentItem>("/documents/") ?? [];
+    const shared = peekApiList<DocumentItem>("/documents/shared/") ?? [];
+    return [...own, ...shared].filter((d) => d.processing_status === "completed");
+  });
+  const [selectedSubject, setSelectedSubject] = useState(route.params?.subjectId || "");
   const [searchScope, setSearchScope] = useState<SearchScope>("all");
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
   const [mode, setMode] = useState<ExamMode>("normal");
@@ -155,14 +256,17 @@ export function ChatScreen() {
   const [streamingText, setStreamingText] = useState("");
   const [composerFocused, setComposerFocused] = useState(false);
   const [sending, setSending] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedConvs);
+  const [loadError, setLoadError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [sourcesModalOpen, setSourcesModalOpen] = useState(false);
   const [sourceQuery, setSourceQuery] = useState("");
+  const [activeSource, setActiveSource] = useState<MessageSource | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
   const loadWorkspace = useCallback(async () => {
+    setLoadError("");
     try {
       const [convList, subjList, ownDocs, sharedDocs] = await Promise.all([
         api.getConversations(),
@@ -182,14 +286,15 @@ export function ChatScreen() {
       setDocs(readyDocs);
       if (route.params?.conversationId) {
         setActiveConvId(route.params.conversationId);
-      } else if (convList[0] && !activeConvId && !route.params?.initialPrompt) {
+      } else if (convList[0] && !activeConvIdRef.current && !route.params?.initialPrompt) {
         setActiveConvId(convList[0].id);
       }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load study assistant.");
     } finally {
       setLoading(false);
     }
   }, [
-    activeConvId,
     route.params?.conversationId,
     route.params?.initialPrompt,
     user?.profile?.current_semester,
@@ -197,34 +302,52 @@ export function ChatScreen() {
 
   useEffect(() => {
     void loadWorkspace();
+    return () => {
+      if (streamFlushTimerRef.current) clearTimeout(streamFlushTimerRef.current);
+    };
   }, [loadWorkspace]);
 
   useEffect(() => {
+    if (route.params?.subjectId) {
+      setSelectedSubject(route.params.subjectId);
+    }
     if (route.params?.initialPrompt) {
       setActiveConvId(null);
       setMessages([]);
       setPrompt(route.params.initialPrompt);
     }
-  }, [route.params?.initialPrompt]);
+  }, [route.params?.initialPrompt, route.params?.subjectId]);
 
   useEffect(() => {
     if (!activeConvId) {
       setMessages([]);
       return;
     }
+    if (justCreatedConvIdRef.current === activeConvId) {
+      justCreatedConvIdRef.current = null;
+      return;
+    }
+    const cachedMsgs = peekApiList<ChatMessage>(`/chat/conversations/${activeConvId}/messages/`);
+    if (cachedMsgs) {
+      setMessages(cachedMsgs);
+    }
+    api
+      .getMessages(activeConvId)
+      .then((msgs) => {
+        setMessages(msgs);
+        setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 40);
+      })
+      .catch(() => {});
+  }, [activeConvId]);
+
+  useEffect(() => {
+    if (!activeConvId) return;
     const conv = conversations.find((c) => c.id === activeConvId);
     if (conv?.subject) setSelectedSubject(conv.subject);
     if (conv?.selected_document_ids?.length) {
       setSelectedDocs(conv.selected_document_ids);
       setSearchScope("selected_docs");
     }
-    api
-      .getMessages(activeConvId)
-      .then((msgs) => {
-        setMessages(msgs);
-        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 50);
-      })
-      .catch(() => {});
   }, [activeConvId, conversations]);
 
   const starterPrompts = useMemo(() => {
@@ -309,36 +432,42 @@ export function ChatScreen() {
     const activeMode = overrideMode ?? mode;
     if (!cleanPrompt || sending) return;
 
-    let convId = activeConvId;
-    if (!convId) {
-      const created = await api.createConversation({
-        title: cleanPrompt.slice(0, 60),
-        subject: selectedSubject || null,
-        selected_document_ids: activeDocScope,
-      });
-      setConversations((prev) => [created, ...prev]);
-      convId = created.id;
-      setActiveConvId(convId);
-    }
-
-    const optimisticUser: ChatMessage = {
-      id: `tmp_${Date.now()}`,
-      conversation: convId,
-      sender: "user",
-      content: cleanPrompt,
-      mode: activeMode,
-      ai_model: "",
-      has_sufficient_context: true,
-      sources: [],
-      created_at: new Date().toISOString(),
-    };
-
-    setMessages((prev) => [...prev, optimisticUser]);
-    if (!overridePrompt) setPrompt("");
     setSending(true);
+    streamBufRef.current = "";
     setStreamingText("");
 
+    let convId = activeConvId;
+    let optimisticUser: ChatMessage | null = null;
+
     try {
+      if (!convId) {
+        const created = await api.createConversation({
+          title: cleanPrompt.slice(0, 60),
+          subject: selectedSubject || null,
+          selected_document_ids: activeDocScope,
+        });
+        justCreatedConvIdRef.current = created.id;
+        setConversations((prev) => [created, ...prev]);
+        convId = created.id;
+        setActiveConvId(convId);
+      }
+
+      optimisticUser = {
+        id: `tmp_${Date.now()}`,
+        conversation: convId,
+        sender: "user",
+        content: cleanPrompt,
+        mode: activeMode,
+        ai_model: "",
+        has_sufficient_context: true,
+        sources: [],
+        created_at: new Date().toISOString(),
+      };
+
+      setMessages((prev) => [...prev, optimisticUser!]);
+      if (!overridePrompt) setPrompt("");
+      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 40);
+
       if (liveReply && activeMode !== "evaluate") {
         await api.streamMessage(
           convId,
@@ -349,11 +478,24 @@ export function ChatScreen() {
             selected_document_ids: activeDocScope,
           },
           {
-            onToken: (tok) => setStreamingText((prev) => prev + tok),
+            onToken: (tok) => {
+              streamBufRef.current += tok;
+              if (!streamFlushTimerRef.current) {
+                streamFlushTimerRef.current = setTimeout(() => {
+                  streamFlushTimerRef.current = null;
+                  setStreamingText(streamBufRef.current);
+                }, 55);
+              }
+            },
             onDone: (data) => {
+              if (streamFlushTimerRef.current) {
+                clearTimeout(streamFlushTimerRef.current);
+                streamFlushTimerRef.current = null;
+              }
+              streamBufRef.current = "";
               setStreamingText("");
               setMessages((prev) => [
-                ...prev.filter((m) => m.id !== optimisticUser.id),
+                ...prev.filter((m) => m.id !== optimisticUser?.id),
                 data.user_message,
                 data.assistant_message,
               ]);
@@ -371,14 +513,19 @@ export function ChatScreen() {
           max_marks: activeMode === "evaluate" ? Number(maxMarks) || 10 : undefined,
         });
         setMessages((prev) => [
-          ...prev.filter((m) => m.id !== optimisticUser.id),
+          ...prev.filter((m) => m.id !== optimisticUser?.id),
           res.user_message,
           res.assistant_message,
         ]);
         void api.getConversations().then(setConversations).catch(() => {});
       }
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
     } catch (err) {
+      if (streamFlushTimerRef.current) {
+        clearTimeout(streamFlushTimerRef.current);
+        streamFlushTimerRef.current = null;
+      }
+      streamBufRef.current = "";
       setStreamingText("");
       showToast(err instanceof Error ? err.message : "Could not send message", "error");
     } finally {
@@ -458,46 +605,100 @@ export function ChatScreen() {
   );
 
   return (
-    <AppShell activeRoute="Chat" noScroll>
+    <AppShell
+      activeRoute="Chat"
+      noScroll
+      renderMobileHeader={(openDrawer) => (
+        <View
+          style={[
+            styles.mobileChatTopBar,
+            { backgroundColor: colors.bg, borderBottomColor: colors.border },
+          ]}
+        >
+          <View style={styles.topHeaderLeft}>
+            <Pressable
+              onPress={openDrawer}
+              style={styles.mobileHeaderIconBtn}
+              hitSlop={6}
+              accessibilityLabel="Open navigation menu"
+            >
+              <Menu size={19} color={colors.text} strokeWidth={1.8} />
+            </Pressable>
+            <Pressable
+              onPress={() => setHistoryOpen((v) => !v)}
+              style={[
+                styles.mobileHistoryBtn,
+                { backgroundColor: colors.bgCard, borderColor: colors.border },
+              ]}
+              hitSlop={4}
+              accessibilityLabel="Toggle recent chats"
+            >
+              <PanelLeft size={15} color={colors.text} strokeWidth={1.75} />
+            </Pressable>
+          </View>
+
+          <View style={styles.topHeaderRight}>
+            <SelectDropdown
+              compact
+              maxWidth={152}
+              placeholder="Subject"
+              options={subjectOptions}
+              value={selectedSubject}
+              onChange={setSelectedSubject}
+              leadingIcon={<BookOpen size={13} color={colors.accent} strokeWidth={1.75} />}
+            />
+            <Pressable
+              onPress={() => void handleNewChat()}
+              style={[
+                styles.mobileHistoryBtn,
+                { backgroundColor: colors.bgCard, borderColor: colors.border },
+              ]}
+              hitSlop={4}
+              accessibilityLabel="Start new chat"
+            >
+              <SquarePen size={15} color={colors.text} strokeWidth={1.75} />
+            </Pressable>
+          </View>
+        </View>
+      )}
+    >
       <View style={styles.layout}>
         {isWide && historyOpen ? <View style={styles.historyRail}>{historyListContent}</View> : null}
 
         <KeyboardAvoidingView
           style={styles.mainStage}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
-          keyboardVerticalOffset={Platform.OS === "ios" ? 64 : 0}
+          keyboardVerticalOffset={Platform.OS === "ios" ? 56 : 0}
         >
-          <View
-            style={[
-              styles.topHeader,
-              {
-                borderBottomWidth: isSheetMobile ? 0 : 1,
-                borderBottomColor: colors.border,
-                backgroundColor: colors.bg,
-                paddingHorizontal: isWide ? 16 : 12,
-              },
-            ]}
-          >
-            <View style={styles.topHeaderLeft}>
-              <Pressable
-                onPress={() => setHistoryOpen((v) => !v)}
-                style={[
-                  styles.iconCircleBtn,
-                  { backgroundColor: colors.bgCard, borderColor: colors.border },
-                ]}
-                accessibilityLabel="Toggle recent chats"
-              >
-                <PanelLeft size={16} color={colors.text} strokeWidth={1.7} />
-              </Pressable>
-              {!isSheetMobile ? (
+          {isWide ? (
+            <View
+              style={[
+                styles.topHeader,
+                {
+                  borderBottomWidth: 1,
+                  borderBottomColor: colors.border,
+                  backgroundColor: colors.bg,
+                  paddingHorizontal: 16,
+                },
+              ]}
+            >
+              <View style={styles.topHeaderLeft}>
+                <Pressable
+                  onPress={() => setHistoryOpen((v) => !v)}
+                  style={[
+                    styles.iconCircleBtn,
+                    { backgroundColor: colors.bgCard, borderColor: colors.border },
+                  ]}
+                  accessibilityLabel="Toggle recent chats"
+                >
+                  <PanelLeft size={16} color={colors.text} strokeWidth={1.7} />
+                </Pressable>
                 <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
                   {activeConv ? activeConv.title : "Study Assistant"}
                 </Text>
-              ) : null}
-            </View>
+              </View>
 
-            <View style={styles.topHeaderRight}>
-              {!isSheetMobile ? (
+              <View style={styles.topHeaderRight}>
                 <View
                   style={[
                     styles.autoPill,
@@ -506,45 +707,50 @@ export function ChatScreen() {
                 >
                   <Text style={[styles.autoPillText, { color: colors.textMuted }]}>Auto</Text>
                 </View>
-              ) : null}
-              <SelectDropdown
-                compact
-                maxWidth={isWide ? 220 : 156}
-                placeholder="Subject"
-                options={subjectOptions}
-                value={selectedSubject}
-                onChange={setSelectedSubject}
-                leadingIcon={<BookOpen size={13} color={colors.accent} strokeWidth={1.75} />}
-              />
-              <Pressable
-                onPress={() => void handleNewChat()}
-                style={[
-                  styles.iconCircleBtn,
-                  { backgroundColor: colors.bgCard, borderColor: colors.border },
-                ]}
-                accessibilityLabel="Start new chat"
-              >
-                <SquarePen size={16} color={colors.text} strokeWidth={1.7} />
-              </Pressable>
+                <SelectDropdown
+                  compact
+                  maxWidth={220}
+                  placeholder="Subject"
+                  options={subjectOptions}
+                  value={selectedSubject}
+                  onChange={setSelectedSubject}
+                  leadingIcon={<BookOpen size={13} color={colors.accent} strokeWidth={1.75} />}
+                />
+                <Pressable
+                  onPress={() => void handleNewChat()}
+                  style={[
+                    styles.iconCircleBtn,
+                    { backgroundColor: colors.bgCard, borderColor: colors.border },
+                  ]}
+                  accessibilityLabel="Start new chat"
+                >
+                  <SquarePen size={16} color={colors.text} strokeWidth={1.7} />
+                </Pressable>
+              </View>
             </View>
-          </View>
+          ) : null}
 
-          <ScrollView
-            ref={scrollRef}
-            style={styles.threadScroll}
-            contentInsetAdjustmentBehavior="automatic"
-            contentContainerStyle={[
-              styles.threadContent,
-              {
-                paddingHorizontal: isWide ? 16 : 12,
-                paddingVertical: isWide ? 20 : 14,
-              },
-            ]}
-            keyboardShouldPersistTaps="handled"
-          >
-            {loading ? (
+          {loading ? (
+            <View style={[styles.threadScroll, styles.centerLoading]}>
               <LoadingBlock label="Loading study assistant..." />
-            ) : messages.length === 0 && !streamingText ? (
+            </View>
+          ) : loadError && conversations.length === 0 && messages.length === 0 ? (
+            <View style={[styles.threadScroll, styles.centerLoading, { paddingHorizontal: 16 }]}>
+              <ErrorState message={loadError} onRetry={() => void loadWorkspace()} />
+            </View>
+          ) : messages.length === 0 && !streamingText && !sending ? (
+            <ScrollView
+              style={styles.threadScroll}
+              contentInsetAdjustmentBehavior="automatic"
+              contentContainerStyle={[
+                styles.threadContent,
+                {
+                  paddingHorizontal: isWide ? 16 : 12,
+                  paddingVertical: isWide ? 20 : 12,
+                },
+              ]}
+              keyboardShouldPersistTaps="handled"
+            >
               <View style={styles.welcomeWrap}>
                 <BrandMark size={isSheetMobile ? 34 : 28} color={colors.accent} />
                 <Text
@@ -552,8 +758,8 @@ export function ChatScreen() {
                     styles.welcomeHeading,
                     {
                       color: colors.text,
-                      fontSize: isWide ? 24 : 21,
-                      lineHeight: isWide ? 31 : 27,
+                      fontSize: isWide ? 24 : 20,
+                      lineHeight: isWide ? 31 : 26,
                     },
                   ]}
                 >
@@ -569,6 +775,7 @@ export function ChatScreen() {
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
+                    style={styles.mobileStarterScroll}
                     contentContainerStyle={styles.mobileStarterRow}
                   >
                     {starterPrompts.map((item, idx) => (
@@ -625,74 +832,39 @@ export function ChatScreen() {
                   </View>
                 )}
               </View>
-            ) : (
-              <View style={styles.messagesColumn}>
-                {messages.map((msg) => {
-                  const isUser = msg.sender === "user";
-                  const badge = groundingBadge(msg.grounding_status);
-
-                  if (isUser) {
-                    return (
-                      <View
-                        key={msg.id}
-                        style={[
-                          styles.userBubble,
-                          {
-                            maxWidth: isWide ? "80%" : "88%",
-                            backgroundColor: colors.accentSoft,
-                            borderColor: colors.accentSoftStrong,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.userMsgText, { color: colors.text }]}>
-                          {msg.content}
-                        </Text>
-                      </View>
-                    );
-                  }
-
-                  return (
-                    <View key={msg.id} style={styles.assistantTurn}>
-                      <View style={styles.assistantHeader}>
-                        <Text style={[styles.assistantName, { color: colors.text }]}>
-                          ExamAte
-                        </Text>
-                        <Text style={[styles.assistantGrounding, { color: colors.textMuted }]}>
-                          {badge.label}
-                        </Text>
-                      </View>
-
-                      <View style={styles.assistantBody}>
-                        <MarkdownBlock content={msg.content} />
-                      </View>
-
-                      {msg.sources?.length > 0 ? (
-                        <View style={styles.citationsRow}>
-                          {msg.sources.map((src, idx) => (
-                            <View
-                              key={idx}
-                              style={[
-                                styles.citationPill,
-                                {
-                                  backgroundColor: colors.bgCard,
-                                  borderColor: colors.border,
-                                },
-                              ]}
-                            >
-                              <FileSearch size={12} color={colors.accent} strokeWidth={1.7} />
-                              <Text style={[styles.citationText, { color: colors.textMuted }]}>
-                                {src.document_name} · p.{src.page_number}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                })}
-
-                {streamingText ? (
-                  <View style={styles.assistantTurn}>
+            </ScrollView>
+          ) : (
+            <FlatList
+              ref={listRef}
+              data={messages}
+              keyExtractor={(item) => item.id}
+              style={styles.threadScroll}
+              contentInsetAdjustmentBehavior="automatic"
+              contentContainerStyle={[
+                styles.threadListContent,
+                {
+                  paddingHorizontal: isWide ? 16 : 12,
+                  paddingVertical: isWide ? 20 : 12,
+                },
+              ]}
+              keyboardShouldPersistTaps="handled"
+              initialNumToRender={12}
+              maxToRenderPerBatch={8}
+              windowSize={9}
+              removeClippedSubviews={Platform.OS !== "web"}
+              renderItem={({ item }) => (
+                <View style={styles.messageItemWrap}>
+                  <ChatMessageRow
+                    msg={item}
+                    isWide={isWide}
+                    colors={colors}
+                    onSelectSource={setActiveSource}
+                  />
+                </View>
+              )}
+              ListFooterComponent={
+                streamingText ? (
+                  <View style={[styles.messageItemWrap, styles.assistantTurn]}>
                     <View style={styles.assistantHeader}>
                       <Text style={[styles.assistantName, { color: colors.accent }]}>
                         ExamAte · Writing answer...
@@ -702,17 +874,24 @@ export function ChatScreen() {
                       <MarkdownBlock content={streamingText} />
                     </View>
                   </View>
-                ) : null}
-              </View>
-            )}
-          </ScrollView>
+                ) : sending ? (
+                  <View style={[styles.messageItemWrap, styles.thinkingRow]}>
+                    <ActivityIndicator size="small" color={colors.accent} />
+                    <Text style={[styles.thinkingText, { color: colors.textMuted }]}>
+                      ExamAte is preparing your answer...
+                    </Text>
+                  </View>
+                ) : undefined
+              }
+            />
+          )}
 
           <View
             style={[
               styles.composerOuter,
               {
-                paddingHorizontal: isWide ? 16 : 12,
-                paddingBottom: isWide ? 14 : 10,
+                paddingHorizontal: isWide ? 16 : 10,
+                paddingBottom: isWide ? 14 : 8,
               },
             ]}
           >
@@ -720,10 +899,12 @@ export function ChatScreen() {
               style={[
                 styles.composerBox,
                 {
-                  borderRadius: isSheetMobile ? 24 : 16,
+                  borderRadius: isSheetMobile ? 22 : 16,
                   backgroundColor: colors.bgCard,
                   borderColor: composerFocused ? colors.accent : colors.borderStrong,
                   borderWidth: composerFocused ? 1.5 : 1,
+                  boxShadow:
+                    colors.mode === "light" ? "0 2px 10px rgba(15, 23, 42, 0.06)" : undefined,
                 },
               ]}
             >
@@ -811,7 +992,7 @@ export function ChatScreen() {
 
                   <SelectDropdown
                     compact
-                    maxWidth={isWide ? 200 : 138}
+                    maxWidth={isWide ? 200 : 162}
                     label="Answer Mode"
                     options={SEARCH_MODES}
                     value={mode}
@@ -912,7 +1093,11 @@ export function ChatScreen() {
                     ]}
                     accessibilityLabel="Send question"
                   >
-                    <ArrowUp size={17} color="#ffffff" strokeWidth={2.2} />
+                    {sending ? (
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    ) : (
+                      <ArrowUp size={17} color="#ffffff" strokeWidth={2.2} />
+                    )}
                   </Pressable>
                 </View>
               </View>
@@ -921,7 +1106,7 @@ export function ChatScreen() {
         </KeyboardAvoidingView>
       </View>
 
-      {!isWide ? (
+      {!isWide && historyOpen ? (
         <Modal
           visible={historyOpen}
           transparent
@@ -946,12 +1131,13 @@ export function ChatScreen() {
         </Modal>
       ) : null}
 
-      <Modal
-        visible={sourcesModalOpen}
-        transparent
-        animationType={reducedMotion ? "none" : isSheetMobile ? "slide" : "fade"}
-        onRequestClose={() => setSourcesModalOpen(false)}
-      >
+      {sourcesModalOpen ? (
+        <Modal
+          visible={sourcesModalOpen}
+          transparent
+          animationType={reducedMotion ? "none" : isSheetMobile ? "slide" : "fade"}
+          onRequestClose={() => setSourcesModalOpen(false)}
+        >
         <Pressable
           style={[styles.modalBackdrop, isSheetMobile && styles.modalBackdropMobile]}
           onPress={() => setSourcesModalOpen(false)}
@@ -960,7 +1146,10 @@ export function ChatScreen() {
             onPress={(e) => e.stopPropagation()}
             style={[
               styles.sourcesModal,
-              isSheetMobile && styles.sourcesModalMobile,
+              isSheetMobile && [
+                styles.sourcesModalMobile,
+                { paddingBottom: Math.max(18, insets.bottom + 8) },
+              ],
               { backgroundColor: colors.bgCard, borderColor: colors.border },
             ]}
           >
@@ -1035,12 +1224,15 @@ export function ChatScreen() {
                   />
                 </View>
 
-                <ScrollView style={styles.docsChecklist}>
-                  {filteredDocs.map((doc) => {
+                <FlatList
+                  data={filteredDocs}
+                  keyExtractor={(item) => item.id}
+                  style={styles.docsChecklist}
+                  keyboardShouldPersistTaps="handled"
+                  renderItem={({ item: doc }) => {
                     const checked = selectedDocs.includes(doc.id);
                     return (
                       <Pressable
-                        key={doc.id}
                         onPress={() => toggleDocScope(doc.id)}
                         style={[styles.docCheckRow, { borderBottomColor: colors.border }]}
                       >
@@ -1062,8 +1254,8 @@ export function ChatScreen() {
                         </View>
                       </Pressable>
                     );
-                  })}
-                </ScrollView>
+                  }}
+                />
               </>
             ) : (
               <View style={{ gap: 10, paddingTop: 4 }}>
@@ -1094,13 +1286,22 @@ export function ChatScreen() {
             )}
           </Pressable>
         </Pressable>
-      </Modal>
+        </Modal>
+      ) : null}
 
-      <UploadDocumentModal
-        visible={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        onUploaded={() => void loadWorkspace()}
+      <SourceDetailModal
+        source={activeSource}
+        onClose={() => setActiveSource(null)}
+        onOpenDocuments={() => navigation.navigate("Documents")}
       />
+
+      {uploadOpen ? (
+        <UploadDocumentModal
+          visible={uploadOpen}
+          onClose={() => setUploadOpen(false)}
+          onUploaded={() => void loadWorkspace()}
+        />
+      ) : null}
 
       <ConfirmModal
         visible={Boolean(deleteTarget)}
@@ -1188,6 +1389,30 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     gap: 12,
   },
+  mobileChatTopBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 10,
+    height: 52,
+    borderBottomWidth: 1,
+    gap: 8,
+  },
+  mobileHeaderIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mobileHistoryBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   topHeaderLeft: {
     flex: 1,
     minWidth: 0,
@@ -1231,10 +1456,33 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
   },
+  centerLoading: {
+    justifyContent: "center",
+    alignItems: "center",
+  },
   threadContent: {
     paddingHorizontal: 16,
     paddingVertical: 20,
     flexGrow: 1,
+  },
+  threadListContent: {
+    flexGrow: 1,
+    gap: 16,
+  },
+  messageItemWrap: {
+    maxWidth: 820,
+    width: "100%",
+    alignSelf: "center",
+  },
+  thinkingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 6,
+  },
+  thinkingText: {
+    fontSize: 13.5,
+    fontWeight: "500",
   },
   welcomeWrap: {
     flex: 1,
@@ -1258,13 +1506,21 @@ const styles = StyleSheet.create({
     maxWidth: 480,
     lineHeight: 20,
   },
+  mobileStarterScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    width: "100%",
+    maxHeight: 48,
+  },
   mobileStarterRow: {
     flexDirection: "row",
+    alignItems: "center",
     gap: 8,
     paddingHorizontal: 4,
-    paddingTop: 6,
+    paddingVertical: 4,
   },
   mobileStarterChip: {
+    alignSelf: "center",
     borderWidth: 1,
     borderRadius: RADIUS.pill,
     paddingHorizontal: 14,

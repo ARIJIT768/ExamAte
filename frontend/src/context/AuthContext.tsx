@@ -1,7 +1,30 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, clearTokens, getAccessToken, setTokens } from "../lib/api";
-import { hydrateStorage } from "../lib/storage";
+import { ApiError, api, clearTokens, getAccessToken, setTokens } from "../lib/api";
+import { getItemSync, hydrateStorage, removeItemSync, setItemSync } from "../lib/storage";
 import type { User } from "../types";
+
+const CACHED_USER_KEY = "exammate_cached_user";
+
+function readCachedUser(): User | null {
+  try {
+    const raw = getItemSync(CACHED_USER_KEY);
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedUser(user: User | null) {
+  if (!user) {
+    removeItemSync(CACHED_USER_KEY);
+    return;
+  }
+  try {
+    setItemSync(CACHED_USER_KEY, JSON.stringify(user));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 interface RegisterData {
   email: string;
@@ -51,16 +74,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshProfile = useCallback(async () => {
     const token = getAccessToken();
     if (!token) {
+      writeCachedUser(null);
       setUser(null);
       setLoading(false);
       return;
     }
+    const cached = readCachedUser();
+    if (cached) {
+      setUser(cached);
+      setLoading(false);
+    }
     try {
       const profile = await api.getProfile();
+      writeCachedUser(profile);
       setUser(profile);
-    } catch {
-      clearTokens();
-      setUser(null);
+    } catch (err) {
+      const isUnauthorized = err instanceof ApiError && (err.status === 401 || err.status === 403);
+      if (isUnauthorized || !cached) {
+        clearTokens();
+        writeCachedUser(null);
+        setUser(null);
+      }
     } finally {
       setLoading(false);
     }
@@ -77,6 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await api.login(email, password);
     const { access, refresh } = extractTokens(res);
     setTokens(access, refresh);
+    writeCachedUser(res.user);
     setUser(res.user);
   };
 
@@ -84,11 +119,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await api.register(data);
     const { access, refresh } = extractTokens(res);
     setTokens(access, refresh);
+    writeCachedUser(res.user);
     setUser(res.user);
   };
 
   const logout = async () => {
     await api.logout();
+    writeCachedUser(null);
     setUser(null);
   };
 

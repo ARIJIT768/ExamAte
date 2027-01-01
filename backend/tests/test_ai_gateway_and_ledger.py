@@ -245,3 +245,35 @@ def test_cloudflare_adapter_handles_dict_json_response(settings, monkeypatch):
     parsed = json.loads(res.text)
     assert parsed["title"] == "Mock Paper"
     assert parsed["items"][0]["q"] == "Define 3NF"
+
+
+def test_openrouter_adapter_guards_short_reasoning_budgets(settings, monkeypatch):
+    """OpenRouterAdapter sends low/excluded reasoning config and floors openrouter/free max_tokens."""
+    from ai_gateway.adapters import OpenRouterAdapter
+
+    settings.OPENROUTER_API_KEY = "or-test"
+    captured = {}
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "choices": [{"message": {"content": "OK"}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 2},
+            }
+
+    def fake_post(url, *, headers=None, json=None, timeout=None):
+        captured["payload"] = json
+        return FakeResp()
+
+    monkeypatch.setattr("ai_gateway.adapters.httpx.post", fake_post)
+    res = OpenRouterAdapter().generate(
+        model_id="openrouter/free",
+        system_instruction="sys",
+        user_prompt="hi",
+        max_tokens=40,
+    )
+    assert res.text == "OK"
+    assert captured["payload"]["reasoning"] == {"effort": "low", "exclude": True}
+    assert captured["payload"]["max_tokens"] == 256

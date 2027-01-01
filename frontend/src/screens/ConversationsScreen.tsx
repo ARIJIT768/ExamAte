@@ -5,10 +5,10 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Check, Edit3, MessageSquare, Plus, Trash2 } from "lucide-react-native";
 import { AppShell } from "../components/AppShell";
 import { ConfirmModal } from "../components/ConfirmModal";
-import { AppButton, Badge, Card, EmptyState, LoadingBlock, PageHeader } from "../components/ui";
+import { AppButton, Badge, Card, EmptyState, ErrorState, LoadingBlock, PageHeader } from "../components/ui";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import { api } from "../lib/api";
+import { api, peekApiList } from "../lib/api";
 import type { Conversation } from "../types";
 import type { RootStackParamList } from "../navigation/types";
 import { RADIUS } from "../theme/colors";
@@ -18,15 +18,20 @@ export function ConversationsScreen() {
   const { showToast } = useToast();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
-  const [items, setItems] = useState<Conversation[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedItems = peekApiList<Conversation>("/chat/conversations/");
+  const [items, setItems] = useState<Conversation[]>(() => cachedItems ?? []);
+  const [loading, setLoading] = useState(() => !cachedItems);
+  const [loadError, setLoadError] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const loadChats = useCallback(async () => {
+    setLoadError("");
     try {
       setItems(await api.getConversations());
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load past chats.");
     } finally {
       setLoading(false);
     }
@@ -64,10 +69,11 @@ export function ConversationsScreen() {
   };
 
   return (
-    <AppShell activeRoute="Conversations">
+    <AppShell activeRoute="Conversations" mobileTitle="Past Chats">
       <PageHeader
         title="Past Chats"
         subtitle="Reopen any previous Q&A session, rename topics, or clean up old threads."
+        hideOnMobile
         right={
           <AppButton
             title="New Study Chat"
@@ -79,6 +85,8 @@ export function ConversationsScreen() {
 
       {loading ? (
         <LoadingBlock label="Loading past chats..." />
+      ) : loadError && items.length === 0 ? (
+        <ErrorState message={loadError} onRetry={() => void loadChats()} />
       ) : items.length === 0 ? (
         <EmptyState
           title="No past chats yet"

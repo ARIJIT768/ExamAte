@@ -34,19 +34,29 @@ import type {
   User,
 } from "../types";
 
+const DEFAULT_PRODUCTION_API_BASE = "https://examate-api-p95d.onrender.com/api";
+
 function resolveApiBase(): string {
   const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
   if (envUrl && envUrl.trim()) {
     const clean = envUrl.trim().replace(/\/$/, "");
     return clean.endsWith("/api") ? clean : `${clean}/api`;
   }
+  const isDev = typeof __DEV__ !== "undefined" ? __DEV__ : false;
   if (Platform.OS === "web" && typeof window !== "undefined") {
+    const host = window.location.hostname;
     const port = window.location.port;
-    // Behind Nginx (port 80/443 or empty), use relative /api proxy
+    if (host.endsWith(".onrender.com")) {
+      return DEFAULT_PRODUCTION_API_BASE;
+    }
+    // Behind Nginx (port 80/443 or empty) on self-hosted docker, use relative /api proxy
     if (!port || port === "80" || port === "443") {
       return "/api";
     }
-    return `${window.location.protocol}//${window.location.hostname}:8000/api`;
+    return isDev ? `${window.location.protocol}//${host}:8000/api` : DEFAULT_PRODUCTION_API_BASE;
+  }
+  if (!isDev) {
+    return DEFAULT_PRODUCTION_API_BASE;
   }
   if (Platform.OS === "android") {
     return "http://10.0.2.2:8000/api";
@@ -95,6 +105,84 @@ export function setTokens(access: string, refresh: string) {
 export function clearTokens() {
   removeItemSync(ACCESS_KEY);
   removeItemSync(REFRESH_KEY);
+  clearApiCache();
+}
+
+const DEFAULT_TIMEOUT_MS = 45000;
+const LONG_TIMEOUT_MS = 90000;
+
+interface CacheEntry {
+  value: unknown;
+  expiresAt: number;
+}
+
+const readCache = new Map<string, CacheEntry>();
+const inflightReads = new Map<string, Promise<unknown>>();
+
+export function clearApiCache(prefix?: string): void {
+  if (!prefix) {
+    readCache.clear();
+    inflightReads.clear();
+    return;
+  }
+  for (const key of Array.from(readCache.keys())) {
+    if (key.startsWith(prefix)) readCache.delete(key);
+  }
+  for (const key of Array.from(inflightReads.keys())) {
+    if (key.startsWith(prefix)) inflightReads.delete(key);
+  }
+}
+
+function getCacheTtlMs(path: string): number {
+  if (path.startsWith("/academics/") || path.startsWith("/billing/plans/")) {
+    return 300000; // 5 minutes for syllabus & plans catalog
+  }
+  return 15000; // 15 seconds for live user workspace data
+}
+
+export function peekApiCache<T>(path: string): T | null {
+  const entry = readCache.get(path);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) return null;
+  return entry.value as T;
+}
+
+export function peekApiList<T>(path: string): T[] | null {
+  const raw = peekApiCache<T[] | PaginatedResponse<T>>(path);
+  if (!raw) return null;
+  return unwrapList(raw);
+}
+
+function invalidateForMutation(path: string): void {
+  if (path.startsWith("/documents/")) {
+    clearApiCache("/documents/");
+    clearApiCache("/gateway/usage/");
+  } else if (path.startsWith("/chat/")) {
+    clearApiCache("/chat/");
+    clearApiCache("/gateway/usage/");
+  } else if (path.startsWith("/generators/")) {
+    clearApiCache("/generators/");
+    clearApiCache("/gateway/usage/");
+  } else if (path.startsWith("/exports/")) {
+    clearApiCache("/exports/");
+    clearApiCache("/gateway/usage/");
+  } else if (path.startsWith("/ingestion/")) {
+    clearApiCache("/ingestion/");
+    clearApiCache("/documents/");
+  } else if (path.startsWith("/billing/")) {
+    clearApiCache("/gateway/usage/");
+    clearApiCache("/billing/");
+  } else if (path.startsWith("/auth/")) {
+    clearApiCache("/auth/profile/");
+  }
+}
+
+function isLongOperation(path: string, method: string, body: unknown): boolean {
+  if (typeof FormData !== "undefined" && body instanceof FormData) return true;
+  if (method !== "GET" && (path.includes("/generators/") || path.includes("/exports/") || path.includes("/ocr/") || path.includes("/messages/") || path.includes("/stream/"))) {
+    return true;
+  }
+  return false;
 }
 
 let refreshPromise: Promise<string | null> | null = null;
@@ -142,11 +230,12 @@ export class ApiError extends Error {
   }
 }
 
-async function apiFetch<T>(
+async function executeApiFetch<T>(
   path: string,
   options: RequestInit = {},
   retry = true
 ): Promise<T> {
+  const method = (options.method || "GET").toUpperCase();
   const token = getAccessToken();
   const headers: Record<string, string> = {
     "X-Device-Fingerprint": getDeviceFingerprint(),
@@ -162,15 +251,32 @@ async function apiFetch<T>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  const timeoutMs = isLongOperation(path, method, options.body)
+    ? LONG_TIMEOUT_MS
+    : DEFAULT_TIMEOUT_MS;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+      signal: options.signal ?? controller?.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new ApiError("The server took too long to respond. Please try again.", 408);
+    }
+    throw new ApiError("Could not reach ExamAte servers. Check your connection.", 0);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
   if (res.status === 401 && retry && getRefreshToken()) {
     const newAccess = await refreshAccessToken();
     if (newAccess) {
-      return apiFetch<T>(path, options, false);
+      return executeApiFetch<T>(path, options, false);
     }
   }
 
@@ -208,6 +314,44 @@ async function apiFetch<T>(
   }
 
   return data as T;
+}
+
+async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+  retry = true
+): Promise<T> {
+  const method = (options.method || "GET").toUpperCase();
+  if (method !== "GET") {
+    const result = await executeApiFetch<T>(path, options, retry);
+    invalidateForMutation(path);
+    return result;
+  }
+
+  const cached = peekApiCache<T>(path);
+  if (cached !== null) {
+    return cached;
+  }
+
+  const existing = inflightReads.get(path);
+  if (existing) {
+    return existing as Promise<T>;
+  }
+
+  const req = executeApiFetch<T>(path, options, retry)
+    .then((data) => {
+      readCache.set(path, {
+        value: data,
+        expiresAt: Date.now() + getCacheTtlMs(path),
+      });
+      return data;
+    })
+    .finally(() => {
+      inflightReads.delete(path);
+    });
+
+  inflightReads.set(path, req);
+  return req;
 }
 
 function unwrapList<T>(res: T[] | PaginatedResponse<T>): T[] {
@@ -593,25 +737,49 @@ export const api = {
     }
   ) => {
     const token = getAccessToken();
-    const res = await fetch(`${API_BASE}/chat/conversations/${conversationId}/stream/`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Device-Fingerprint": getDeviceFingerprint(),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({
-        content: payload.prompt,
-        mode: payload.mode || "normal",
-        subject_id: payload.subject_id || null,
-        document_ids: payload.selected_document_ids || null,
-      }),
-    });
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), LONG_TIMEOUT_MS) : null;
+
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/chat/conversations/${conversationId}/stream/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Device-Fingerprint": getDeviceFingerprint(),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          content: payload.prompt,
+          mode: payload.mode || "normal",
+          subject_id: payload.subject_id || null,
+          document_ids: payload.selected_document_ids || null,
+        }),
+        signal: controller?.signal,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.name === "AbortError"
+          ? "The assistant took too long to respond. Please try again."
+          : "Could not reach ExamAte servers. Check your connection.";
+      handlers.onError?.(msg);
+      throw new ApiError(msg, 408);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     if (!res.ok) {
       const errText = await res.text();
-      handlers.onError?.(errText || "Streaming failed");
-      throw new ApiError(errText || "Streaming failed", res.status);
+      let cleanMsg = errText || "Streaming failed";
+      try {
+        const parsedErr = JSON.parse(errText);
+        cleanMsg = parsedErr.detail || parsedErr.error || cleanMsg;
+      } catch {
+        // plain text error
+      }
+      handlers.onError?.(cleanMsg);
+      throw new ApiError(cleanMsg, res.status);
     }
+    invalidateForMutation("/chat/");
 
     const processSseChunk = (chunk: string) => {
       const lines = chunk.split("\n");

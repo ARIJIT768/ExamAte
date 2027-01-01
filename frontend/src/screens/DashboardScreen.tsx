@@ -1,60 +1,86 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import {
-  ArrowUp,
+  ArrowRight,
   BookOpen,
   ChevronRight,
+  FileCheck2,
   FileText,
   FolderUp,
   Layers,
-  Printer,
-  Wallet,
+  MessageSquare,
 } from "lucide-react-native";
 import { AppShell } from "../components/AppShell";
 import {
   AppButton,
   Badge,
   Card,
+  ErrorState,
   LoadingBlock,
+  OfflineBanner,
   PageHeader,
   ResponsiveGrid,
+  SearchInput,
 } from "../components/ui";
 import { UploadDocumentModal } from "../components/UploadDocumentModal";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
-import { api } from "../lib/api";
-import type { Conversation, DocumentItem, UsageAccount } from "../types";
+import { api, peekApiCache, peekApiList } from "../lib/api";
+import type { Conversation, DocumentItem, Subject, UsageAccount, UsageSummaryResponse } from "../types";
 import type { RootStackParamList } from "../navigation/types";
 import { RADIUS } from "../theme/colors";
 
 export function DashboardScreen() {
   const { user } = useAuth();
   const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const isMobile = width < 960;
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
-  const [docs, setDocs] = useState<DocumentItem[]>([]);
-  const [chats, setChats] = useState<Conversation[]>([]);
-  const [usage, setUsage] = useState<UsageAccount | null>(null);
+  const cachedDocs = peekApiList<DocumentItem>("/documents/");
+  const cachedChats = peekApiList<Conversation>("/chat/conversations/");
+  const cachedUsage = peekApiCache<UsageSummaryResponse>("/gateway/usage/")?.account ?? null;
+  const subjectCachePath = user?.profile?.current_semester
+    ? `/academics/subjects/?semester=${user.profile.current_semester}`
+    : "/academics/subjects/";
+  const cachedSubjects = peekApiList<Subject>(subjectCachePath);
+
+  const [docs, setDocs] = useState<DocumentItem[]>(() => cachedDocs ?? []);
+  const [chats, setChats] = useState<Conversation[]>(() => cachedChats ?? []);
+  const [subjects, setSubjects] = useState<Subject[]>(() => cachedSubjects ?? []);
+  const [usage, setUsage] = useState<UsageAccount | null>(() => cachedUsage);
   const [quickPrompt, setQuickPrompt] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedDocs && !cachedChats);
+  const [loadError, setLoadError] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
 
   const loadData = useCallback(async () => {
+    setLoadError("");
     try {
-      const [docList, chatList, usageSummary] = await Promise.all([
+      const [docList, chatList, subjList, usageSummary] = await Promise.all([
         api.getDocuments(),
         api.getConversations(),
+        api
+          .getSubjects(
+            user?.profile?.current_semester
+              ? { semester: user.profile.current_semester }
+              : undefined
+          )
+          .catch(() => [] as Subject[]),
         api.getUsageSummary().catch(() => null),
       ]);
       setDocs(docList);
       setChats(chatList);
+      setSubjects(subjList);
       if (usageSummary) setUsage(usageSummary.account);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load your study workspace.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user?.profile?.current_semester]);
 
   useEffect(() => {
     void loadData();
@@ -71,9 +97,29 @@ export function DashboardScreen() {
   };
 
   const firstName = user?.full_name?.split(" ")[0] || "Student";
+  const initialLetter = (user?.full_name?.[0] || user?.email?.[0] || "S").toUpperCase();
+  const latestChat = chats[0] || null;
+  const latestReadyDoc = docs.find((d) => d.processing_status === "completed") || docs[0] || null;
 
   return (
-    <AppShell activeRoute="Dashboard">
+    <AppShell
+      activeRoute="Dashboard"
+      mobileTitle="Home"
+      mobileRight={
+        <Pressable
+          onPress={() => navigation.navigate("Profile")}
+          style={[
+            styles.avatarBtn,
+            { backgroundColor: colors.accentSoft, borderColor: colors.accentSoftStrong },
+          ]}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel="Open profile and settings"
+        >
+          <Text style={[styles.avatarBtnText, { color: colors.accent }]}>{initialLetter}</Text>
+        </Pressable>
+      }
+    >
       <PageHeader
         title={`Good to see you, ${firstName}`}
         subtitle={
@@ -86,54 +132,167 @@ export function DashboardScreen() {
             .join(" · ") || "Your personal semester study workspace"
         }
         right={
-          <AppButton
-            title="Upload Material"
-            variant="outline"
-            icon={<FolderUp size={15} color={colors.text} strokeWidth={1.65} />}
-            onPress={() => setUploadOpen(true)}
-          />
+          !isMobile ? (
+            <AppButton
+              title="Upload Material"
+              variant="outline"
+              icon={<FolderUp size={15} color={colors.text} strokeWidth={1.65} />}
+              onPress={() => setUploadOpen(true)}
+            />
+          ) : undefined
         }
       />
 
-      <Card style={styles.quickAskCard}>
-        <Text style={[styles.quickAskLabel, { color: colors.textMuted }]}>
-          Ask your Study Assistant · 1 pt per question
-        </Text>
-        <View style={styles.quickAskRow}>
-          <TextInput
-            placeholder="Ask a 2-mark definition, 10-mark derivation, or summarize a chapter..."
-            placeholderTextColor={colors.textMuted}
+      <View style={styles.searchRow}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <SearchInput
+            placeholder="Search a subject, topic or question"
             value={quickPrompt}
             onChangeText={setQuickPrompt}
-            onKeyPress={(e) => {
-              if (Platform.OS === "web" && e.nativeEvent.key === "Enter") {
-                e.preventDefault();
-                handleQuickAsk();
-              }
-            }}
-            style={[
-              styles.quickAskInput,
-              {
-                backgroundColor: colors.bgElevated,
-                borderColor: colors.border,
-                color: colors.text,
-              },
-            ]}
+            onSubmitEditing={handleQuickAsk}
           />
-          <Pressable
-            onPress={handleQuickAsk}
-            style={[styles.quickAskSend, { backgroundColor: colors.accent }]}
-            accessibilityLabel="Ask Study Assistant"
-          >
-            <ArrowUp size={17} color="#ffffff" strokeWidth={2.2} />
-          </Pressable>
         </View>
-      </Card>
+        <AppButton
+          title="Ask"
+          onPress={handleQuickAsk}
+          style={styles.searchAskBtn}
+        />
+      </View>
 
       {loading ? (
         <LoadingBlock label="Loading your study workspace..." />
+      ) : loadError && docs.length === 0 && chats.length === 0 && subjects.length === 0 ? (
+        <ErrorState message={loadError} onRetry={() => void loadData()} />
       ) : (
         <>
+          <OfflineBanner visible={Boolean(loadError)} />
+          <Card>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                Continue studying
+              </Text>
+              {usage ? (
+                <Pressable onPress={() => navigation.navigate("UsageAndPlans")}>
+                  <Badge
+                    label={`${usage.credits_remaining} / ${usage.monthly_credits_limit} pts`}
+                    tone="accent"
+                  />
+                </Pressable>
+              ) : null}
+            </View>
+            {latestChat ? (
+              <View style={styles.continueRow}>
+                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <Text style={[styles.continueTitle, { color: colors.text }]} numberOfLines={1}>
+                    {latestChat.title}
+                  </Text>
+                  <Text style={[styles.rowSub, { color: colors.textMuted }]} numberOfLines={1}>
+                    {latestChat.subject_code ? `${latestChat.subject_code} · ` : ""}
+                    {latestChat.last_message_preview || `${latestChat.message_count} messages`}
+                  </Text>
+                </View>
+                <AppButton
+                  title="Continue"
+                  small
+                  icon={<ArrowRight size={14} color="#ffffff" strokeWidth={1.8} />}
+                  onPress={() => navigation.navigate("Chat", { conversationId: latestChat.id })}
+                />
+              </View>
+            ) : latestReadyDoc ? (
+              <View style={styles.continueRow}>
+                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <Text style={[styles.continueTitle, { color: colors.text }]} numberOfLines={1}>
+                    {latestReadyDoc.original_filename}
+                  </Text>
+                  <Text style={[styles.rowSub, { color: colors.textMuted }]} numberOfLines={1}>
+                    {latestReadyDoc.page_count} pages · {latestReadyDoc.document_category}
+                  </Text>
+                </View>
+                <AppButton
+                  title="Continue"
+                  small
+                  icon={<ArrowRight size={14} color="#ffffff" strokeWidth={1.8} />}
+                  onPress={() => navigation.navigate("Documents")}
+                />
+              </View>
+            ) : (
+              <View style={styles.continueRow}>
+                <Text style={[styles.rowSub, { color: colors.textMuted, flex: 1 }]}>
+                  Open a subject to start your first study session.
+                </Text>
+                <AppButton
+                  title="Browse subjects"
+                  variant="secondary"
+                  small
+                  onPress={() => navigation.navigate("Academics")}
+                />
+              </View>
+            )}
+          </Card>
+
+          <View style={styles.listSection}>
+            <Text style={[styles.listSectionTitle, { color: colors.text }]}>Quick actions</Text>
+            <View style={styles.quickGrid}>
+              {[
+                {
+                  label: "Ask AI Tutor",
+                  meta: "1–3 pts",
+                  route: "Chat" as const,
+                  icon: MessageSquare,
+                  tint: colors.accentSoft,
+                  fg: colors.accent,
+                },
+                {
+                  label: "Practise PYQs",
+                  meta: "6 pts",
+                  route: "MockExams" as const,
+                  icon: FileCheck2,
+                  tint: colors.skySoft,
+                  fg: colors.sky,
+                },
+                {
+                  label: "Make revision notes",
+                  meta: "3 pts",
+                  route: "StudyStudio" as const,
+                  icon: Layers,
+                  tint: colors.successSoft,
+                  fg: colors.success,
+                },
+                {
+                  label: "Browse subjects",
+                  meta: "Syllabus",
+                  route: "Academics" as const,
+                  icon: BookOpen,
+                  tint: colors.warningSoft,
+                  fg: colors.warning,
+                },
+              ].map((item) => {
+                const TileIcon = item.icon;
+                return (
+                  <Pressable
+                    key={item.route}
+                    onPress={() => navigation.navigate(item.route)}
+                    style={({ pressed }) => [
+                      styles.quickTile,
+                      {
+                        backgroundColor: colors.bgCard,
+                        borderColor: pressed ? colors.accent : colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.toolIconBox, { backgroundColor: item.tint }]}>
+                      <TileIcon size={16} color={item.fg} strokeWidth={1.8} />
+                    </View>
+                    <Text style={[styles.quickTileLabel, { color: colors.text }]} numberOfLines={1}>
+                      {item.label}
+                    </Text>
+                    <Text style={[styles.toolMeta, { color: colors.textMuted }]}>{item.meta}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
           <View
             style={[
               styles.statsStrip,
@@ -160,76 +319,37 @@ export function DashboardScreen() {
             </View>
           </View>
 
-          <View style={styles.listSection}>
-            <Text style={[styles.listSectionTitle, { color: colors.text }]}>Study Tools</Text>
-            <View
-              style={[
-                styles.groupedRows,
-                { backgroundColor: colors.bgCard, borderColor: colors.border },
-              ]}
-            >
-              {[
-                {
-                  label: "Notes & Flashcards",
-                  meta: "2–3 pts",
-                  route: "StudyStudio" as const,
-                  icon: Layers,
-                  tint: colors.accentSoft,
-                  fg: colors.accent,
-                },
-                {
-                  label: "Printable Downloads",
-                  meta: "1 PDF credit",
-                  route: "Exports" as const,
-                  icon: Printer,
-                  tint: colors.skySoft,
-                  fg: colors.sky,
-                },
-                {
-                  label: "Subjects & Syllabus",
-                  meta: "MAKAUT",
-                  route: "Academics" as const,
-                  icon: BookOpen,
-                  tint: colors.successSoft,
-                  fg: colors.success,
-                },
-                {
-                  label: "Usage & Plans",
-                  meta: usage ? `${usage.credits_remaining} pts left` : "",
-                  route: "UsageAndPlans" as const,
-                  icon: Wallet,
-                  tint: colors.warningSoft,
-                  fg: colors.warning,
-                },
-              ].map((item, idx, arr) => {
-                const RowIcon = item.icon;
-                return (
-                  <Pressable
-                    key={item.route}
-                    onPress={() => navigation.navigate(item.route)}
-                    style={[
-                      styles.toolRow,
-                      idx < arr.length - 1 && {
-                        borderBottomWidth: 1,
-                        borderBottomColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <View style={[styles.toolIconBox, { backgroundColor: item.tint }]}>
-                      <RowIcon size={15} color={item.fg} strokeWidth={1.8} />
-                    </View>
-                    <Text style={[styles.toolLabel, { color: colors.text }]}>{item.label}</Text>
-                    {item.meta ? (
-                      <Text style={[styles.toolMeta, { color: colors.textMuted }]}>
-                        {item.meta}
-                      </Text>
-                    ) : null}
-                    <ChevronRight size={16} color={colors.textMuted} strokeWidth={1.7} />
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+          {subjects.length > 0 ? (
+            <Card>
+              <View style={styles.sectionHeader}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>My subjects</Text>
+                <Pressable onPress={() => navigation.navigate("Academics")}>
+                  <Text style={[styles.linkText, { color: colors.accent }]}>View all</Text>
+                </Pressable>
+              </View>
+              {subjects.slice(0, 4).map((sub, idx, arr) => (
+                <Pressable
+                  key={sub.id}
+                  onPress={() => navigation.navigate("SubjectDetail", { subjectId: sub.id })}
+                  style={[
+                    styles.rowItem,
+                    idx === arr.length - 1 && { borderBottomWidth: 0 },
+                    { borderBottomColor: colors.border },
+                  ]}
+                >
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>
+                      {sub.code} · {sub.name}
+                    </Text>
+                    <Text style={[styles.rowSub, { color: colors.textMuted }]} numberOfLines={1}>
+                      {sub.semester_name} · {sub.units?.length || 0} units
+                    </Text>
+                  </View>
+                  <ChevronRight size={16} color={colors.textMuted} strokeWidth={1.7} />
+                </Pressable>
+              ))}
+            </Card>
+          ) : null}
 
           <ResponsiveGrid minItemWidth={300}>
             <Card>
@@ -340,14 +460,66 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   statLabel: {
-    fontSize: 11.5,
+    fontSize: 11,
+    lineHeight: 14,
     fontWeight: "500",
     textAlign: "center",
   },
   statValue: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: "700",
     letterSpacing: -0.4,
+    fontVariant: ["tabular-nums"],
+  },
+  avatarBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarBtnText: {
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  searchAskBtn: {
+    minHeight: 46,
+    paddingHorizontal: 16,
+  },
+  continueRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  continueTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  quickGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  quickTile: {
+    width: "48%",
+    flexGrow: 1,
+    minWidth: 145,
+    borderRadius: RADIUS.lg,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    padding: 14,
+    gap: 6,
+  },
+  quickTileLabel: {
+    fontSize: 14,
+    fontWeight: "600",
   },
   statsStrip: {
     flexDirection: "row",

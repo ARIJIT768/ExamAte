@@ -1,19 +1,23 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { CheckCircle2, MailCheck, Moon, Shield, Sun, Trash2 } from "lucide-react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { BookOpen, CheckCircle2, MailCheck, Shield, Trash2, Wallet } from "lucide-react-native";
 import { AppShell } from "../components/AppShell";
 import { ConfirmModal } from "../components/ConfirmModal";
-import { AppButton, Badge, Card, InputField, PageHeader } from "../components/ui";
+import { AppButton, Badge, Card, InputField, PageHeader, PasswordField, SelectChips } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, type ThemePreference } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { api } from "../lib/api";
+import type { RootStackParamList } from "../navigation/types";
 import type { PrivacySummary } from "../types";
 
 export function ProfileScreen() {
   const { user, refreshProfile, logout } = useAuth();
-  const { colors, isDark, toggleTheme } = useTheme();
+  const { colors, preference, setThemePreference } = useTheme();
   const { showToast } = useToast();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   const [fullName, setFullName] = useState(user?.full_name || "");
   const [collegeName, setCollegeName] = useState(user?.profile?.college_name || "");
@@ -121,10 +125,11 @@ export function ProfileScreen() {
   };
 
   return (
-    <AppShell activeRoute="Profile">
+    <AppShell activeRoute="Profile" mobileTitle="Profile & Settings">
       <PageHeader
         title="Profile & Settings"
         subtitle="Manage your student details, email verification, appearance, and personal data controls."
+        hideOnMobile
       />
 
       <Card>
@@ -198,37 +203,48 @@ export function ProfileScreen() {
             onPress={() => void handleSaveProfile()}
           />
           <AppButton
-            title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            title="Edit Course & Semester"
             variant="outline"
-            icon={
-              isDark ? (
-                <Sun size={15} color={colors.text} strokeWidth={1.65} />
-              ) : (
-                <Moon size={15} color={colors.text} strokeWidth={1.65} />
-              )
-            }
-            onPress={toggleTheme}
+            icon={<BookOpen size={15} color={colors.text} strokeWidth={1.65} />}
+            onPress={() => navigation.navigate("Academics")}
+          />
+          <AppButton
+            title="Usage & Plans"
+            variant="outline"
+            icon={<Wallet size={15} color={colors.text} strokeWidth={1.65} />}
+            onPress={() => navigation.navigate("UsageAndPlans")}
           />
         </View>
       </Card>
 
       <Card>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Appearance</Text>
+        <SelectChips
+          label="Color Theme"
+          options={[
+            { value: "system", label: "System" },
+            { value: "light", label: "Light" },
+            { value: "dark", label: "Dark" },
+          ]}
+          value={preference}
+          onChange={(val) => setThemePreference(val as ThemePreference)}
+        />
+      </Card>
+
+      <Card>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Change Password</Text>
-        <InputField
+        <PasswordField
           label="Current Password"
-          secureTextEntry
           value={currentPassword}
           onChangeText={setCurrentPassword}
         />
-        <InputField
+        <PasswordField
           label="New Password"
-          secureTextEntry
           value={newPassword}
           onChangeText={setNewPassword}
         />
-        <InputField
+        <PasswordField
           label="Confirm New Password"
-          secureTextEntry
           value={confirmPassword}
           onChangeText={setConfirmPassword}
         />
@@ -260,10 +276,9 @@ export function ProfileScreen() {
             {privacy.data_footprint.conversations} study chats.
           </Text>
         ) : null}
-        <InputField
+        <PasswordField
           label="Confirm Password Before Deleting"
           placeholder="Enter your account password"
-          secureTextEntry
           value={deletePassword}
           onChangeText={setDeletePassword}
         />

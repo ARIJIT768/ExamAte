@@ -1,5 +1,5 @@
-import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import React, { useMemo } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../context/ThemeContext";
 import { RADIUS } from "../theme/colors";
 
@@ -11,24 +11,31 @@ interface MarkdownBlockProps {
  * Lightweight cross-platform Markdown renderer supporting headings, bullet lists,
  * numbered lists, bold spans, inline code, and code blocks without DOM dependencies.
  */
-export function MarkdownBlock({ content }: MarkdownBlockProps) {
+export const MarkdownBlock = React.memo(function MarkdownBlock({
+  content,
+}: MarkdownBlockProps) {
   const { colors } = useTheme();
-  const blocks = parseBlocks(content || "");
+  const blocks = useMemo(() => parseBlocks(content || ""), [content]);
 
   return (
     <View style={styles.container}>
       {blocks.map((block, idx) => {
         if (block.type === "code") {
           return (
-            <View
+            <ScrollView
               key={idx}
+              horizontal
+              showsHorizontalScrollIndicator={false}
               style={[
                 styles.codeBlock,
-                { backgroundColor: colors.bgElevated, borderColor: colors.border },
+                { flexGrow: 0, flexShrink: 0, backgroundColor: colors.bgElevated, borderColor: colors.border },
               ]}
+              contentContainerStyle={styles.codeBlockInner}
             >
-              <Text selectable style={[styles.codeText, { color: colors.text }]}>{block.text}</Text>
-            </View>
+              <Text selectable style={[styles.codeText, { color: colors.text }]}>
+                {block.text}
+              </Text>
+            </ScrollView>
           );
         }
         if (block.type === "h1" || block.type === "h2" || block.type === "h3") {
@@ -66,7 +73,7 @@ export function MarkdownBlock({ content }: MarkdownBlockProps) {
       })}
     </View>
   );
-}
+});
 
 type Block =
   | { type: "p"; text: string }
@@ -205,6 +212,8 @@ const styles = StyleSheet.create({
   codeBlock: {
     borderRadius: RADIUS.md,
     borderWidth: 1,
+  },
+  codeBlockInner: {
     padding: 12,
   },
   codeText: {

@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Check, Wallet } from "lucide-react-native";
 import { AppShell } from "../components/AppShell";
-import { AppButton, Badge, Card, LoadingBlock, PageHeader, ResponsiveGrid } from "../components/ui";
+import { AppButton, Badge, Card, ErrorState, LoadingBlock, PageHeader, ResponsiveGrid } from "../components/ui";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import { api } from "../lib/api";
+import { api, peekApiCache, peekApiList } from "../lib/api";
 import type { BillingPlan, UsageSummaryResponse } from "../types";
 
 const TASK_LABELS: Record<string, string> = {
@@ -26,16 +26,22 @@ export function UsageAndPlansScreen() {
   const { width } = useWindowDimensions();
   const isWide = width >= 860;
 
-  const [usage, setUsage] = useState<UsageSummaryResponse | null>(null);
-  const [plans, setPlans] = useState<BillingPlan[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedUsage = peekApiCache<UsageSummaryResponse>("/gateway/usage/");
+  const cachedPlans = peekApiList<BillingPlan>("/billing/plans/");
+  const [usage, setUsage] = useState<UsageSummaryResponse | null>(() => cachedUsage);
+  const [plans, setPlans] = useState<BillingPlan[]>(() => cachedPlans ?? []);
+  const [loading, setLoading] = useState(() => !cachedUsage && !cachedPlans);
+  const [loadError, setLoadError] = useState("");
   const [upgradingSlug, setUpgradingSlug] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
+    setLoadError("");
     try {
       const [u, p] = await Promise.all([api.getUsageSummary(), api.getPlans()]);
       setUsage(u);
       setPlans(p);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load plan and usage summary.");
     } finally {
       setLoading(false);
     }
@@ -61,14 +67,17 @@ export function UsageAndPlansScreen() {
   const account = usage?.account;
 
   return (
-    <AppShell activeRoute="UsageAndPlans">
+    <AppShell activeRoute="UsageAndPlans" mobileTitle="Usage & Plans">
       <PageHeader
         title="Usage & Plans"
         subtitle="Track your monthly study points, scanned pages, printable downloads, and study plans."
+        hideOnMobile
       />
 
       {loading ? (
         <LoadingBlock label="Loading plan and usage summary..." />
+      ) : loadError && !usage && plans.length === 0 ? (
+        <ErrorState message={loadError} onRetry={() => void loadData()} />
       ) : (
         <>
           {account ? (

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Eye, EyeOff, FileCheck2, Printer, Trash2 } from "lucide-react-native";
 import { AppShell } from "../components/AppShell";
@@ -10,6 +10,7 @@ import {
   Badge,
   Card,
   EmptyState,
+  ErrorState,
   InputField,
   LoadingBlock,
   PageHeader,
@@ -18,7 +19,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import { api } from "../lib/api";
+import { api, peekApiList } from "../lib/api";
 import type { ExamPattern, QuestionPaper, Subject } from "../types";
 import type { RootStackParamList } from "../navigation/types";
 import { RADIUS } from "../theme/colors";
@@ -37,22 +38,43 @@ export function MockExamsScreen() {
   const { width } = useWindowDimensions();
   const isWide = width >= 960;
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const route = useRoute<RouteProp<RootStackParamList, "MockExams">>();
 
-  const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [patterns, setPatterns] = useState<ExamPattern[]>([]);
-  const [papers, setPapers] = useState<QuestionPaper[]>([]);
-  const [selectedPaper, setSelectedPaper] = useState<QuestionPaper | null>(null);
+  const [subjects, setSubjects] = useState<Subject[]>(() =>
+    peekApiList<Subject>(
+      user?.profile?.current_semester
+        ? `/academics/subjects/?semester=${user.profile.current_semester}`
+        : "/academics/subjects/"
+    ) ?? []
+  );
+  const cachedPapers = peekApiList<QuestionPaper>("/generators/question-papers/");
+  const [patterns, setPatterns] = useState<ExamPattern[]>(() =>
+    peekApiList<ExamPattern>(
+      user?.profile?.university
+        ? `/academics/exam-patterns/?university=${user.profile.university}`
+        : "/academics/exam-patterns/"
+    ) ?? []
+  );
+  const [papers, setPapers] = useState<QuestionPaper[]>(() => cachedPapers ?? []);
+  const [selectedPaper, setSelectedPaper] = useState<QuestionPaper | null>(
+    () => cachedPapers?.[0] ?? null
+  );
 
-  const [subjectId, setSubjectId] = useState("");
+  const [subjectId, setSubjectId] = useState(route.params?.subjectId || "");
   const [patternId, setPatternId] = useState("");
   const [title, setTitle] = useState("");
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard" | "university">("university");
   const [showAnswers, setShowAnswers] = useState(false);
+  const [mobileSection, setMobileSection] = useState<"saved" | "create">(() =>
+    cachedPapers && cachedPapers.length > 0 ? "saved" : "create"
+  );
   const [generating, setGenerating] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedPapers);
+  const [loadError, setLoadError] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
+    setLoadError("");
     try {
       const [subjList, patList, paperList] = await Promise.all([
         api.getSubjects(
@@ -66,13 +88,18 @@ export function MockExamsScreen() {
       setSubjects(subjList);
       setPatterns(patList);
       setPapers(paperList);
-      if (subjList[0] && !subjectId) setSubjectId(subjList[0].id);
-      if (patList[0] && !patternId) setPatternId(patList[0].id);
-      if (paperList[0] && !selectedPaper) setSelectedPaper(paperList[0]);
+      if (subjList[0]) setSubjectId((prev) => prev || subjList[0].id);
+      if (patList[0]) setPatternId((prev) => prev || patList[0].id);
+      if (paperList[0]) {
+        setSelectedPaper((prev) => prev || paperList[0]);
+        setMobileSection("saved");
+      }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load mock exams.");
     } finally {
       setLoading(false);
     }
-  }, [patternId, selectedPaper, subjectId, user?.profile?.current_semester, user?.profile?.university]);
+  }, [user?.profile?.current_semester, user?.profile?.university]);
 
   useEffect(() => {
     void loadData();
@@ -89,6 +116,7 @@ export function MockExamsScreen() {
       });
       setPapers((prev) => [created, ...prev]);
       setSelectedPaper(created);
+      setMobileSection("saved");
       setTitle("");
       showToast("Mock exam created", "success");
     } catch (err) {
@@ -132,16 +160,74 @@ export function MockExamsScreen() {
   };
 
   return (
-    <AppShell activeRoute="MockExams">
+    <AppShell
+      activeRoute="MockExams"
+      mobileTitle="Mock Exams"
+      mobileRight={
+        <Pressable
+          onPress={() => setMobileSection((s) => (s === "create" ? "saved" : "create"))}
+          style={[
+            styles.mobileTogglePill,
+            { backgroundColor: colors.accentSoft, borderColor: colors.accentSoftStrong },
+          ]}
+          hitSlop={6}
+        >
+          <Text style={[styles.mobileToggleText, { color: colors.accent }]}>
+            {mobileSection === "create" ? `Saved (${papers.length})` : "+ New"}
+          </Text>
+        </Pressable>
+      }
+    >
       <PageHeader
         title="Mock Exams"
         subtitle="Create full semester question papers matched to your university mark split."
+        hideOnMobile
       />
+
+      {!isWide && !loading ? (
+        <View
+          style={[
+            styles.mobileSegmentWrap,
+            { backgroundColor: colors.bgElevated, borderColor: colors.border },
+          ]}
+        >
+          {(
+            [
+              { key: "saved", label: `Saved Papers (${papers.length})` },
+              { key: "create", label: "Create New Paper" },
+            ] as const
+          ).map((seg) => {
+            const active = mobileSection === seg.key;
+            return (
+              <Pressable
+                key={seg.key}
+                onPress={() => setMobileSection(seg.key)}
+                style={[
+                  styles.mobileSegmentBtn,
+                  active && { backgroundColor: colors.bgCard, borderColor: colors.border },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.mobileSegmentText,
+                    { color: active ? colors.accent : colors.textMuted },
+                  ]}
+                >
+                  {seg.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
 
       {loading ? (
         <LoadingBlock label="Loading exam patterns and saved papers..." />
+      ) : loadError && papers.length === 0 ? (
+        <ErrorState message={loadError} onRetry={() => void loadData()} />
       ) : (
         <View style={[styles.layout, isWide && styles.layoutWide]}>
+          {isWide || mobileSection === "create" ? (
           <View style={isWide ? styles.leftCol : styles.fullCol}>
             <Card>
               <Text style={[styles.cardTitle, { color: colors.text }]}>
@@ -196,17 +282,17 @@ export function MockExamsScreen() {
                 Uses 6 study points per paper
               </Text>
             </Card>
+          </View>
+          ) : null}
 
+          {isWide || mobileSection === "saved" ? (
+          <View style={isWide ? styles.rightCol : styles.fullCol}>
+            {papers.length > 0 ? (
             <Card>
               <Text style={[styles.cardTitle, { color: colors.text }]}>
                 Saved Papers ({papers.length})
               </Text>
-              {papers.length === 0 ? (
-                <Text style={[styles.muted, { color: colors.textMuted }]}>
-                  No saved mock papers yet.
-                </Text>
-              ) : (
-                papers.map((paper) => {
+              {papers.map((paper) => {
                   const active = selectedPaper?.id === paper.id;
                   return (
                     <View
@@ -241,16 +327,22 @@ export function MockExamsScreen() {
                       </Pressable>
                     </View>
                   );
-                })
-              )}
+                })}
             </Card>
-          </View>
+            ) : null}
 
-          <View style={isWide ? styles.rightCol : styles.fullCol}>
             {!selectedPaper ? (
               <EmptyState
                 title="No mock paper selected"
                 description="Use Paper Configuration to generate a complete semester exam paper with model answers and marking guides."
+                actions={
+                  !isWide ? (
+                    <AppButton
+                      title="Create New Paper"
+                      onPress={() => setMobileSection("create")}
+                    />
+                  ) : undefined
+                }
               />
             ) : (
               <Card>
@@ -361,6 +453,7 @@ export function MockExamsScreen() {
               </Card>
             )}
           </View>
+          ) : null}
         </View>
       )}
 
@@ -488,5 +581,35 @@ const styles = StyleSheet.create({
   rubricItem: {
     fontSize: 12.5,
     lineHeight: 18,
+  },
+  mobileTogglePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+  },
+  mobileToggleText: {
+    fontSize: 12.5,
+    fontWeight: "600",
+  },
+  mobileSegmentWrap: {
+    flexDirection: "row",
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    padding: 3,
+    gap: 4,
+  },
+  mobileSegmentBtn: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: "transparent",
+  },
+  mobileSegmentText: {
+    fontSize: 13,
+    fontWeight: "600",
   },
 });

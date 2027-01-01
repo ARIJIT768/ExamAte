@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   Modal,
   Pressable,
   ScrollView,
@@ -12,7 +13,8 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from "react-native";
-import { Check, ChevronDown, Search, X } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Check, ChevronDown, Eye, EyeOff, RefreshCw, Search, WifiOff, X } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
 import { useReducedMotion } from "../lib/useReducedMotion";
 import { RADIUS } from "../theme/colors";
@@ -25,11 +27,19 @@ export function Card({
   style?: ViewStyle | ViewStyle[];
 }) {
   const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const isCompact = width < 720;
   return (
     <View
       style={[
         styles.card,
-        { backgroundColor: colors.bgCard, borderColor: colors.border },
+        {
+          backgroundColor: colors.bgCard,
+          borderColor: colors.border,
+          padding: isCompact ? 14 : 16,
+          boxShadow:
+            colors.mode === "light" ? "0 1px 3px rgba(15, 23, 42, 0.04)" : undefined,
+        },
         style,
       ]}
     >
@@ -51,23 +61,30 @@ export function ResponsiveGrid({
 }) {
   const { width } = useWindowDimensions();
   const [measuredWidth, setMeasuredWidth] = useState<number>(0);
+  const skipMeasure = width < 720 && minItemWidth >= 190;
   const fallbackWidth = width >= 960 ? Math.max(280, width - 300) : Math.max(280, width - 28);
-  const availableWidth = measuredWidth > 0 ? measuredWidth : fallbackWidth;
-  const cols = Math.max(
-    1,
-    Math.min(maxColumns, Math.floor((availableWidth + gap) / (minItemWidth + gap)))
-  );
+  const availableWidth = skipMeasure ? fallbackWidth : measuredWidth > 0 ? measuredWidth : fallbackWidth;
+  const cols = skipMeasure
+    ? 1
+    : Math.max(
+        1,
+        Math.min(maxColumns, Math.floor((availableWidth + gap) / (minItemWidth + gap)))
+      );
   const items = React.Children.toArray(children);
 
   return (
     <View
       style={{ gap, width: "100%" }}
-      onLayout={(e) => {
-        const w = e.nativeEvent.layout.width;
-        if (Math.abs(w - measuredWidth) > 8) {
-          setMeasuredWidth(w);
-        }
-      }}
+      onLayout={
+        skipMeasure
+          ? undefined
+          : (e) => {
+              const w = e.nativeEvent.layout.width;
+              if (Math.abs(w - measuredWidth) > 8) {
+                setMeasuredWidth(w);
+              }
+            }
+      }
     >
       {cols <= 1
         ? items
@@ -96,16 +113,37 @@ export function PageHeader({
   title,
   subtitle,
   right,
+  hideOnMobile = false,
 }: {
   title: string;
   subtitle?: string;
   right?: React.ReactNode;
+  hideOnMobile?: boolean;
 }) {
   const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const isMobile = width < 960;
+
+  if (hideOnMobile && isMobile) {
+    if (!subtitle) return null;
+    return (
+      <Text style={[styles.pageSubtitle, { color: colors.textMuted, marginBottom: -2 }]}>
+        {subtitle}
+      </Text>
+    );
+  }
+
   return (
     <View style={styles.pageHeader}>
       <View style={styles.pageHeaderText}>
-        <Text style={[styles.pageTitle, { color: colors.text }]}>{title}</Text>
+        <Text
+          style={[
+            styles.pageTitle,
+            { color: colors.text, fontSize: isMobile ? 19 : 22 },
+          ]}
+        >
+          {title}
+        </Text>
         {subtitle ? (
           <Text style={[styles.pageSubtitle, { color: colors.textMuted }]}>{subtitle}</Text>
         ) : null}
@@ -276,6 +314,156 @@ export function InputField({
   );
 }
 
+export function PasswordField({
+  label,
+  hint,
+  error,
+  style,
+  ...props
+}: Omit<TextInputProps, "secureTextEntry"> & {
+  label?: string;
+  hint?: string;
+  error?: string;
+}) {
+  const { colors } = useTheme();
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <View style={styles.field}>
+      {label ? <Text style={[styles.label, { color: colors.text }]}>{label}</Text> : null}
+      <View
+        style={[
+          styles.passwordWrap,
+          {
+            backgroundColor: colors.bgCard,
+            borderColor: error ? colors.danger : colors.border,
+          },
+        ]}
+      >
+        <TextInput
+          accessibilityLabel={label || props.placeholder}
+          placeholderTextColor={colors.textMuted}
+          secureTextEntry={!visible}
+          {...props}
+          style={[styles.passwordInput, { color: colors.text }, style]}
+        />
+        <Pressable
+          onPress={() => setVisible((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel={visible ? "Hide password" : "Show password"}
+          hitSlop={6}
+          style={styles.eyeBtn}
+        >
+          {visible ? (
+            <EyeOff size={18} color={colors.textMuted} strokeWidth={1.75} />
+          ) : (
+            <Eye size={18} color={colors.textMuted} strokeWidth={1.75} />
+          )}
+        </Pressable>
+      </View>
+      {hint ? <Text style={[styles.hint, { color: colors.textMuted }]}>{hint}</Text> : null}
+      {error ? <Text style={[styles.errorText, { color: colors.danger }]}>{error}</Text> : null}
+    </View>
+  );
+}
+
+export function SearchInput({
+  value,
+  onChangeText,
+  placeholder = "Search...",
+  onSubmitEditing,
+}: {
+  value: string;
+  onChangeText: (text: string) => void;
+  placeholder?: string;
+  onSubmitEditing?: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View
+      style={[
+        styles.searchBar,
+        { backgroundColor: colors.bgElevated, borderColor: colors.border },
+      ]}
+    >
+      <Search size={16} color={colors.textMuted} strokeWidth={1.8} />
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textMuted}
+        returnKeyType="search"
+        onSubmitEditing={onSubmitEditing}
+        accessibilityLabel={placeholder}
+        style={[styles.searchInput, { color: colors.text }]}
+      />
+      {value ? (
+        <Pressable
+          onPress={() => onChangeText("")}
+          accessibilityRole="button"
+          accessibilityLabel="Clear search"
+          hitSlop={8}
+          style={styles.clearBtn}
+        >
+          <X size={15} color={colors.textMuted} strokeWidth={1.8} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function Divider() {
+  const { colors } = useTheme();
+  return <View style={[styles.divider, { backgroundColor: colors.border }]} />;
+}
+
+export function ErrorState({
+  title = "Something went wrong",
+  message,
+  onRetry,
+}: {
+  title?: string;
+  message: string;
+  onRetry?: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Card style={[styles.emptyCard, { borderColor: colors.dangerSoft }]}>
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>{title}</Text>
+      <Text selectable style={[styles.emptyDesc, { color: colors.textMuted }]}>
+        {message}
+      </Text>
+      {onRetry ? (
+        <AppButton
+          title="Try again"
+          variant="secondary"
+          small
+          icon={<RefreshCw size={14} color={colors.accent} strokeWidth={1.75} />}
+          onPress={onRetry}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
+export function OfflineBanner({ visible = true }: { visible?: boolean }) {
+  const { colors } = useTheme();
+  if (!visible) return null;
+  return (
+    <View
+      style={[
+        styles.offlineBanner,
+        { backgroundColor: colors.warningSoft, borderColor: colors.warning },
+      ]}
+    >
+      <WifiOff size={15} color={colors.warning} strokeWidth={1.8} />
+      <Text style={[styles.offlineText, { color: colors.warning }]}>
+        You appear to be offline. Showing saved items where available.
+      </Text>
+    </View>
+  );
+}
+
 export interface SelectOption {
   value: string;
   label: string;
@@ -308,6 +496,7 @@ export function SelectDropdown({
 }) {
   const { colors } = useTheme();
   const reducedMotion = useReducedMotion();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isSheetMobile = width < 720;
   const [open, setOpen] = useState(false);
@@ -364,12 +553,13 @@ export function SelectDropdown({
         <ChevronDown size={15} color={colors.textMuted} strokeWidth={1.75} />
       </Pressable>
 
-      <Modal
-        visible={open}
-        transparent
-        animationType={reducedMotion ? "none" : isSheetMobile ? "slide" : "fade"}
-        onRequestClose={() => setOpen(false)}
-      >
+      {open ? (
+        <Modal
+          visible={open}
+          transparent
+          animationType={reducedMotion ? "none" : isSheetMobile ? "slide" : "fade"}
+          onRequestClose={() => setOpen(false)}
+        >
         <Pressable
           style={[styles.dropdownBackdrop, isSheetMobile && styles.dropdownBackdropMobile]}
           onPress={() => setOpen(false)}
@@ -378,10 +568,18 @@ export function SelectDropdown({
             onPress={(e) => e.stopPropagation()}
             style={[
               styles.dropdownSheet,
-              isSheetMobile && styles.dropdownSheetMobile,
+              isSheetMobile && [
+                styles.dropdownSheetMobile,
+                { paddingBottom: Math.max(14, insets.bottom + 8) },
+              ],
               { backgroundColor: colors.bgCard, borderColor: colors.border },
             ]}
           >
+            {isSheetMobile ? (
+              <View style={styles.sheetHandleWrap}>
+                <View style={[styles.sheetHandle, { backgroundColor: colors.borderStrong }]} />
+              </View>
+            ) : null}
             <View style={[styles.dropdownHeader, { borderBottomColor: colors.border }]}>
               <Text style={[styles.dropdownHeaderTitle, { color: colors.text }]}>
                 {label || placeholder}
@@ -409,62 +607,64 @@ export function SelectDropdown({
               </View>
             ) : null}
 
-            <ScrollView style={styles.dropdownList} keyboardShouldPersistTaps="handled">
-              {filtered.length === 0 ? (
+            <FlatList
+              data={filtered}
+              keyExtractor={(item) => item.value}
+              style={styles.dropdownList}
+              contentContainerStyle={{ padding: 8, gap: 2 }}
+              keyboardShouldPersistTaps="handled"
+              ListEmptyComponent={
                 <Text style={[styles.dropdownEmpty, { color: colors.textMuted }]}>
                   No matching options
                 </Text>
-              ) : (
-                filtered.map((opt) => {
-                  const active = opt.value === value;
-                  return (
-                    <Pressable
-                      key={opt.value}
-                      onPress={() => {
-                        onChange(opt.value);
-                        setOpen(false);
-                      }}
-                      style={({ pressed }) => [
-                        styles.dropdownItem,
-                        {
-                          backgroundColor: active
-                            ? colors.accentSoft
-                            : pressed
-                            ? colors.bgElevated
-                            : "transparent",
-                        },
-                      ]}
-                    >
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        <View style={styles.dropdownItemTop}>
-                          <Text
-                            style={[
-                              styles.dropdownItemLabel,
-                              { color: active ? colors.accent : colors.text },
-                              active && { fontWeight: "600" },
-                            ]}
-                          >
-                            {opt.label}
-                          </Text>
-                          {opt.badge ? <Badge label={opt.badge} tone="accent" /> : null}
-                        </View>
-                        {opt.description ? (
-                          <Text style={[styles.dropdownItemDesc, { color: colors.textMuted }]}>
-                            {opt.description}
-                          </Text>
-                        ) : null}
+              }
+              renderItem={({ item: opt }) => {
+                const active = opt.value === value;
+                return (
+                  <Pressable
+                    onPress={() => {
+                      onChange(opt.value);
+                      setOpen(false);
+                    }}
+                    style={({ pressed }) => [
+                      styles.dropdownItem,
+                      {
+                        backgroundColor: active
+                          ? colors.accentSoft
+                          : pressed
+                          ? colors.bgElevated
+                          : "transparent",
+                      },
+                    ]}
+                  >
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <View style={styles.dropdownItemTop}>
+                        <Text
+                          style={[
+                            styles.dropdownItemLabel,
+                            { color: active ? colors.accent : colors.text },
+                            active && { fontWeight: "600" },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                        {opt.badge ? <Badge label={opt.badge} tone="accent" /> : null}
                       </View>
-                      {active ? (
-                        <Check size={16} color={colors.accent} strokeWidth={2} />
+                      {opt.description ? (
+                        <Text style={[styles.dropdownItemDesc, { color: colors.textMuted }]}>
+                          {opt.description}
+                        </Text>
                       ) : null}
-                    </Pressable>
-                  );
-                })
-              )}
-            </ScrollView>
+                    </View>
+                    {active ? <Check size={16} color={colors.accent} strokeWidth={2} /> : null}
+                  </Pressable>
+                );
+              }}
+            />
           </Pressable>
         </Pressable>
-      </Modal>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -513,7 +713,12 @@ export function SelectChips({
     <View style={styles.field}>
       {label ? <Text style={[styles.label, { color: colors.text }]}>{label}</Text> : null}
       {horizontal ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, flexShrink: 0 }}
+          contentContainerStyle={styles.chipRow}
+        >
           {content}
         </ScrollView>
       ) : (
@@ -712,6 +917,16 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     paddingBottom: 12,
   },
+  sheetHandleWrap: {
+    alignItems: "center",
+    paddingTop: 10,
+    paddingBottom: 2,
+  },
+  sheetHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 999,
+  },
   dropdownHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -742,7 +957,7 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   dropdownList: {
-    padding: 8,
+    maxHeight: 380,
   },
   dropdownEmpty: {
     textAlign: "center",
@@ -825,5 +1040,67 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 13.5,
+  },
+  passwordWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    borderCurve: "continuous",
+    minHeight: 46,
+    paddingLeft: 12,
+    paddingRight: 4,
+  },
+  passwordInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 15,
+    paddingVertical: 10,
+  },
+  eyeBtn: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 46,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    borderCurve: "continuous",
+    paddingHorizontal: 12,
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 15,
+    paddingVertical: 8,
+  },
+  clearBtn: {
+    width: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  divider: {
+    height: 1,
+    width: "100%",
+  },
+  offlineBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  offlineText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: "600",
   },
 });

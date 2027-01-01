@@ -101,8 +101,11 @@ export function LandingScreen() {
           <View style={styles.mobileCenter}>
             <BrandMark size={48} color={colors.accent} />
             <Text style={[styles.mobileWordmark, { color: colors.text }]}>ExamAte</Text>
+            <Text style={[styles.mobileHeadline, { color: colors.text }]}>
+              Study smarter, one concept at a time.
+            </Text>
             <Text style={[styles.mobileTagline, { color: colors.textMuted }]}>
-              Study from your own syllabus, class notes, and past papers.
+              Study from your own syllabus, class notes, and past papers with source-grounded AI.
             </Text>
           </View>
 
@@ -119,7 +122,7 @@ export function LandingScreen() {
                 { backgroundColor: colors.accent, opacity: pressed ? 0.9 : 1 },
               ]}
             >
-              <Text style={styles.mobilePrimaryText}>Start studying free</Text>
+              <Text style={styles.mobilePrimaryText}>Get started</Text>
             </Pressable>
             <Pressable
               onPress={() => navigation.navigate("Login")}
@@ -132,8 +135,13 @@ export function LandingScreen() {
                 },
               ]}
             >
-              <Text style={[styles.mobileSecondaryText, { color: colors.text }]}>Sign in</Text>
+              <Text style={[styles.mobileSecondaryText, { color: colors.text }]}>
+                I already have an account
+              </Text>
             </Pressable>
+            <Text style={[styles.privacyNote, { color: colors.textMuted }]}>
+              Your uploaded PDFs and study notes stay private to your workspace.
+            </Text>
           </View>
         </View>
       </SafeAreaView>
@@ -169,7 +177,7 @@ export function LandingScreen() {
               )}
             </Pressable>
             <AppButton
-              title="Sign in"
+              title="I already have an account"
               variant="outline"
               small
               onPress={() => navigation.navigate("Login")}
@@ -188,7 +196,7 @@ export function LandingScreen() {
               },
             ]}
           >
-            Study from your own syllabus, class notes, and past papers in one calm workspace.
+            Study smarter, one concept at a time.
           </Text>
           <Text
             style={[
@@ -200,12 +208,12 @@ export function LandingScreen() {
               },
             ]}
           >
-            Upload PDFs, practice with university-pattern mock tests, check your written
-            answers, and download clean study sheets across phone, tablet, and web.
+            Study from your own syllabus, class notes, and past papers in one calm workspace.
+            Upload PDFs, practice with university-pattern mock tests, and download clean study sheets.
           </Text>
           <View style={styles.heroButtons}>
             <AppButton
-              title="Start studying free"
+              title="Get started"
               icon={<ArrowRight size={15} color="#ffffff" strokeWidth={1.75} />}
               onPress={() => navigation.navigate("Register")}
             />
@@ -213,7 +221,12 @@ export function LandingScreen() {
         </View>
 
         <Card style={styles.previewCard}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabBar}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0, flexShrink: 0 }}
+            contentContainerStyle={styles.tabBar}
+          >
             {PREVIEW_TABS.map((tab) => {
               const active = tab.key === activeTab;
               const Icon = tab.icon;
@@ -473,16 +486,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   mobileWordmark: {
-    fontSize: 28,
+    fontSize: 22,
     fontWeight: "700",
-    letterSpacing: -0.6,
+    letterSpacing: -0.4,
     marginTop: 4,
+  },
+  mobileHeadline: {
+    fontSize: 26,
+    fontWeight: "700",
+    lineHeight: 33,
+    letterSpacing: -0.5,
+    textAlign: "center",
+    maxWidth: 320,
   },
   mobileTagline: {
     fontSize: 15,
     lineHeight: 22,
     textAlign: "center",
-    maxWidth: 280,
+    maxWidth: 300,
+  },
+  privacyNote: {
+    fontSize: 12,
+    textAlign: "center",
+    marginTop: 4,
   },
   mobileActions: {
     gap: 10,

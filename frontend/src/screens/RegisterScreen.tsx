@@ -11,9 +11,9 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { CheckSquare, Square } from "lucide-react-native";
+import { ArrowLeft, CheckSquare, Square } from "lucide-react-native";
 import { BrandMark } from "../components/BrandMark";
-import { AppButton, Card, InputField, SelectDropdown } from "../components/ui";
+import { AppButton, Card, InputField, PasswordField, SelectDropdown } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
@@ -160,10 +160,22 @@ export function RegisterScreen() {
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <Card style={styles.card}>
-          <Pressable onPress={() => navigation.navigate("Landing")} style={styles.brand}>
-            <BrandMark size={28} color={colors.accent} />
-            <Text style={[styles.brandText, { color: colors.text }]}>ExamAte</Text>
-          </Pressable>
+          <View style={styles.topNav}>
+            <Pressable
+              onPress={() => navigation.navigate("Landing")}
+              style={styles.backLink}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Welcome"
+            >
+              <ArrowLeft size={16} color={colors.textMuted} strokeWidth={1.8} />
+              <Text style={[styles.backText, { color: colors.textMuted }]}>Back</Text>
+            </Pressable>
+            <View style={styles.brand}>
+              <BrandMark size={24} color={colors.accent} />
+              <Text style={[styles.brandText, { color: colors.text }]}>ExamAte</Text>
+            </View>
+          </View>
 
           <View style={styles.headingBox}>
             <Text style={[styles.title, { color: colors.text }]}>Create your study account</Text>
@@ -186,17 +198,16 @@ export function RegisterScreen() {
             value={email}
             onChangeText={setEmail}
           />
-          <InputField
+          <PasswordField
             label="Password"
             placeholder="At least 8 characters"
-            secureTextEntry
+            hint="Use at least 8 characters with letters and numbers."
             value={password}
             onChangeText={setPassword}
           />
-          <InputField
+          <PasswordField
             label="Confirm Password"
             placeholder="Re-enter password"
-            secureTextEntry
             value={passwordConfirm}
             onChangeText={setPasswordConfirm}
           />
@@ -334,7 +345,23 @@ const styles = StyleSheet.create({
   brand: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 8,
+  },
+  topNav: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  backLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingVertical: 6,
+    paddingRight: 8,
+  },
+  backText: {
+    fontSize: 13.5,
+    fontWeight: "600",
   },
   brandText: {
     fontSize: 17,

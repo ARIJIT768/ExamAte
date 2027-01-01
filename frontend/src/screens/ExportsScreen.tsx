@@ -10,6 +10,7 @@ import {
   Badge,
   Card,
   EmptyState,
+  ErrorState,
   InputField,
   LoadingBlock,
   PageHeader,
@@ -18,7 +19,7 @@ import {
 } from "../components/ui";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import { api } from "../lib/api";
+import { api, peekApiList } from "../lib/api";
 import type { ExportJob, GeneratedNote, QuestionPaper } from "../types";
 import type { RootStackParamList } from "../navigation/types";
 import { RADIUS } from "../theme/colors";
@@ -46,10 +47,15 @@ export function ExportsScreen() {
   const { showToast } = useToast();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
-  const [exportsList, setExportsList] = useState<ExportJob[]>([]);
-  const [papers, setPapers] = useState<QuestionPaper[]>([]);
-  const [notes, setNotes] = useState<GeneratedNote[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedExports = peekApiList<ExportJob>("/exports/");
+  const cachedPapers = peekApiList<QuestionPaper>("/generators/question-papers/");
+  const cachedNotes = peekApiList<GeneratedNote>("/generators/notes/");
+
+  const [exportsList, setExportsList] = useState<ExportJob[]>(() => cachedExports ?? []);
+  const [papers, setPapers] = useState<QuestionPaper[]>(() => cachedPapers ?? []);
+  const [notes, setNotes] = useState<GeneratedNote[]>(() => cachedNotes ?? []);
+  const [loading, setLoading] = useState(() => !cachedExports);
+  const [loadError, setLoadError] = useState("");
   const [creating, setCreating] = useState(false);
 
   const [exportType, setExportType] = useState<"question_paper" | "answer_key" | "revision_notes">(
@@ -60,6 +66,7 @@ export function ExportsScreen() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
+    setLoadError("");
     try {
       const [jobs, paperList, noteList] = await Promise.all([
         api.getExports(),
@@ -69,6 +76,8 @@ export function ExportsScreen() {
       setExportsList(jobs);
       setPapers(paperList);
       setNotes(noteList);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load printable downloads.");
     } finally {
       setLoading(false);
     }
@@ -145,10 +154,11 @@ export function ExportsScreen() {
   };
 
   return (
-    <AppShell activeRoute="Exports">
+    <AppShell activeRoute="Exports" mobileTitle="Downloads">
       <PageHeader
         title="Printable Downloads"
         subtitle="Create and download neatly formatted PDFs from your mock papers, answer keys, and revision notes."
+        hideOnMobile
       />
 
       <Card>
@@ -228,6 +238,8 @@ export function ExportsScreen() {
 
       {loading ? (
         <LoadingBlock label="Loading your printable PDFs..." />
+      ) : loadError && exportsList.length === 0 ? (
+        <ErrorState message={loadError} onRetry={() => void loadData()} />
       ) : exportsList.length === 0 ? (
         <EmptyState
           title="No printable downloads yet"

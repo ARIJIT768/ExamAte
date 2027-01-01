@@ -11,8 +11,9 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { ArrowLeft } from "lucide-react-native";
 import { BrandMark } from "../components/BrandMark";
-import { AppButton, Card, InputField } from "../components/ui";
+import { AppButton, Card, InputField, PasswordField } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
@@ -26,11 +27,15 @@ export function LoginScreen() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
+    setFormError("");
     if (!email.trim() || !password) {
-      showToast("Enter both your email and password", "error");
+      const msg = "Enter both your email and password";
+      setFormError(msg);
+      showToast(msg, "error");
       return;
     }
     setSubmitting(true);
@@ -38,7 +43,9 @@ export function LoginScreen() {
       await login(email.trim(), password);
       showToast("Welcome back to ExamAte", "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not sign in", "error");
+      const msg = err instanceof Error ? err.message : "Could not sign in";
+      setFormError(msg);
+      showToast(msg, "error");
     } finally {
       setSubmitting(false);
     }
@@ -52,10 +59,22 @@ export function LoginScreen() {
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <Card style={styles.card}>
-          <Pressable onPress={() => navigation.navigate("Landing")} style={styles.brand}>
-            <BrandMark size={28} color={colors.accent} />
-            <Text style={[styles.brandText, { color: colors.text }]}>ExamAte</Text>
-          </Pressable>
+          <View style={styles.topNav}>
+            <Pressable
+              onPress={() => navigation.navigate("Landing")}
+              style={styles.backLink}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Welcome"
+            >
+              <ArrowLeft size={16} color={colors.textMuted} strokeWidth={1.8} />
+              <Text style={[styles.backText, { color: colors.textMuted }]}>Back</Text>
+            </Pressable>
+            <View style={styles.brand}>
+              <BrandMark size={24} color={colors.accent} />
+              <Text style={[styles.brandText, { color: colors.text }]}>ExamAte</Text>
+            </View>
+          </View>
 
           <View style={styles.headingBox}>
             <Text style={[styles.title, { color: colors.text }]}>Sign in to continue</Text>
@@ -63,6 +82,19 @@ export function LoginScreen() {
               Pick up your study notes, chats, and mock papers.
             </Text>
           </View>
+
+          {formError ? (
+            <View
+              style={[
+                styles.errorBanner,
+                { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
+              ]}
+            >
+              <Text selectable style={[styles.errorBannerText, { color: colors.danger }]}>
+                {formError}
+              </Text>
+            </View>
+          ) : null}
 
           <InputField
             label="Email"
@@ -75,10 +107,9 @@ export function LoginScreen() {
             value={email}
             onChangeText={setEmail}
           />
-          <InputField
+          <PasswordField
             label="Password"
             placeholder="Enter your password"
-            secureTextEntry
             autoComplete="current-password"
             textContentType="password"
             returnKeyType="done"
@@ -129,7 +160,33 @@ const styles = StyleSheet.create({
   brand: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 8,
+  },
+  topNav: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  backLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingVertical: 6,
+    paddingRight: 8,
+  },
+  backText: {
+    fontSize: 13.5,
+    fontWeight: "600",
+  },
+  errorBanner: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  errorBannerText: {
+    fontSize: 13,
+    fontWeight: "500",
   },
   brandText: {
     fontSize: 17,

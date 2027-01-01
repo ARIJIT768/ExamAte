@@ -14,7 +14,7 @@ import { IngestionScreen } from "../src/screens/IngestionScreen";
 import { UsageAndPlansScreen } from "../src/screens/UsageAndPlansScreen";
 import { ToastBanner } from "../src/components/ToastBanner";
 import { useToast } from "../src/context/ToastContext";
-import { api } from "../src/lib/api";
+import { api, clearApiCache } from "../src/lib/api";
 
 jest.mock("../src/context/AuthContext", () => ({
   useAuth: () => ({
@@ -67,7 +67,9 @@ async function wrap(ui: React.ReactElement) {
 
 describe("ExamAte React Native Screens", () => {
   beforeEach(() => {
+    jest.restoreAllMocks();
     jest.clearAllMocks();
+    clearApiCache();
     jest.spyOn(api, "getUsageSummary").mockResolvedValue({
       account: {
         id: "ua1",
@@ -106,6 +108,7 @@ describe("ExamAte React Native Screens", () => {
   it("renders DashboardScreen counters and shortcuts", async () => {
     jest.spyOn(api, "getDocuments").mockResolvedValue([]);
     jest.spyOn(api, "getConversations").mockResolvedValue([]);
+    jest.spyOn(api, "getSubjects").mockResolvedValue([]);
 
     await wrap(<DashboardScreen />);
 
@@ -204,6 +207,14 @@ describe("ExamAte React Native Screens", () => {
       expect(screen.getByText("From your notes")).toBeTruthy();
       expect(screen.getByText(/DAA_Notes\.pdf · p\.12/i)).toBeTruthy();
     });
+
+    // Tapping citation pill opens SourceDetailModal with excerpt
+    await fireEvent.press(screen.getByText(/DAA_Notes\.pdf · p\.12/i));
+    await waitFor(() => {
+      expect(screen.getByText("Source Reference")).toBeTruthy();
+      expect(screen.getByText("Priority queue relaxation")).toBeTruthy();
+    });
+    await fireEvent.press(screen.getByLabelText("Close source reference"));
 
     // Open specialized answer-mode dropdown and switch to 10-Mark Exam Answer
     await fireEvent.press(screen.getByText("Balanced Answer"));
@@ -456,5 +467,41 @@ describe("ExamAte React Native Screens", () => {
     expect(screen.getByText("Network upload failed")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Dismiss notification"));
     expect(screen.queryByText("Network upload failed")).toBeNull();
+  });
+
+  it("deduplicates concurrent GET calls and invalidates cache on mutation", async () => {
+    const fetchMock = jest
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/documents/") && !url.includes("shared")) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify([]),
+        } as unknown as Response;
+      }
+      return {
+        ok: true,
+        status: 204,
+        text: async () => "",
+      } as unknown as Response;
+    });
+
+    const [a, b] = await Promise.all([api.getDocuments(), api.getDocuments()]);
+    expect(a).toEqual([]);
+    expect(b).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Subsequent read hits TTL cache
+    await api.getDocuments();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Mutation invalidates /documents/ cache
+    await api.deleteDocument("d1");
+    await api.getDocuments();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    fetchMock.mockRestore();
   });
 });

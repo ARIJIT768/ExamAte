@@ -4,36 +4,44 @@ import { DARK_THEME, LIGHT_THEME, ThemePalette } from "../theme/colors";
 import { getItem, setItemSync } from "../lib/storage";
 import { injectWebA11yAndMotionCss } from "../lib/useReducedMotion";
 
-type ThemeMode = "light" | "dark";
+export type ThemeMode = "light" | "dark";
+export type ThemePreference = "system" | "light" | "dark";
 
 interface ThemeContextValue {
   theme: ThemeMode;
+  preference: ThemePreference;
   colors: ThemePalette;
   isDark: boolean;
   toggleTheme: () => void;
   setThemeMode: (mode: ThemeMode) => void;
+  setThemePreference: (pref: ThemePreference) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
   theme: "light",
+  preference: "system",
   colors: LIGHT_THEME,
   isDark: false,
   toggleTheme: () => {},
   setThemeMode: () => {},
+  setThemePreference: () => {},
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useColorScheme();
-  const [theme, setTheme] = useState<ThemeMode>(systemScheme === "dark" ? "dark" : "light");
+  const [preference, setPreference] = useState<ThemePreference>("system");
 
   useEffect(() => {
     void (async () => {
       const saved = await getItem("exammate_theme");
-      if (saved === "light" || saved === "dark") {
-        setTheme(saved);
+      if (saved === "system" || saved === "light" || saved === "dark") {
+        setPreference(saved);
       }
     })();
   }, []);
+
+  const theme: ThemeMode =
+    preference === "system" ? (systemScheme === "dark" ? "dark" : "light") : preference;
 
   useEffect(() => {
     if (Platform.OS === "web" && typeof document !== "undefined") {
@@ -62,13 +70,17 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [theme]);
 
+  const setThemePreference = (pref: ThemePreference) => {
+    setPreference(pref);
+    setItemSync("exammate_theme", pref);
+  };
+
   const setThemeMode = (mode: ThemeMode) => {
-    setTheme(mode);
-    setItemSync("exammate_theme", mode);
+    setThemePreference(mode);
   };
 
   const toggleTheme = () => {
-    setThemeMode(theme === "light" ? "dark" : "light");
+    setThemePreference(theme === "light" ? "dark" : "light");
   };
 
   const colors = theme === "dark" ? DARK_THEME : LIGHT_THEME;
@@ -77,10 +89,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     <ThemeContext.Provider
       value={{
         theme,
+        preference,
         colors,
         isDark: theme === "dark",
         toggleTheme,
         setThemeMode,
+        setThemePreference,
       }}
     >
       {children}

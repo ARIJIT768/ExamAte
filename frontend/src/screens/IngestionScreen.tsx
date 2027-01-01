@@ -24,7 +24,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import { API_BASE, api, getAccessToken, type UploadFilePayload } from "../lib/api";
+import { API_BASE, api, getAccessToken, peekApiList, type UploadFilePayload } from "../lib/api";
 import { RADIUS } from "../theme/colors";
 import type { IngestionArtifactsResponse, IngestionDocument } from "../types";
 
@@ -105,8 +105,9 @@ export function IngestionScreen() {
   const { showToast } = useToast();
   const isAdmin = user?.role === "admin";
 
-  const [docs, setDocs] = useState<IngestionDocument[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedIngestion = peekApiList<IngestionDocument>("/ingestion/documents/");
+  const [docs, setDocs] = useState<IngestionDocument[]>(() => cachedIngestion ?? []);
+  const [loading, setLoading] = useState(() => !cachedIngestion);
   const [pickedFile, setPickedFile] = useState<UploadFilePayload | null>(null);
   const [pickedLabel, setPickedLabel] = useState("");
   const [title, setTitle] = useState("");

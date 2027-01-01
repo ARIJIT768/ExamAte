@@ -53,8 +53,23 @@ DETAILED_UNITS = {
 class Command(BaseCommand):
     help = "Seed MAKAUT academic structure (university, regulations, colleges, courses, semesters, subjects, units, and validated exam blueprints)."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--if-empty",
+            action="store_true",
+            help="Skip seeding when MAKAUT academic data and validated blueprints already exist.",
+        )
+
     @transaction.atomic
     def handle(self, *args, **options):
+        if options.get("if_empty") and (
+            University.objects.filter(code="MAKAUT").exists()
+            and ExamPattern.objects.filter(university__code="MAKAUT", is_validated_blueprint=True).exists()
+            and Subject.objects.exists()
+        ):
+            self.stdout.write("MAKAUT academic data already present (skipping seed).")
+            return
+
         makaut, _ = University.objects.get_or_create(
             code="MAKAUT",
             defaults={

@@ -1,5 +1,5 @@
 import React from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
 import { DefaultTheme, NavigationContainer, type LinkingOptions } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useAuth } from "../context/AuthContext";
@@ -19,6 +19,7 @@ import { IngestionScreen } from "../screens/IngestionScreen";
 import { SharedDocumentsScreen } from "../screens/SharedDocumentsScreen";
 import { ConversationsScreen } from "../screens/ConversationsScreen";
 import { AcademicsScreen } from "../screens/AcademicsScreen";
+import { SubjectDetailScreen } from "../screens/SubjectDetailScreen";
 import { UsageAndPlansScreen } from "../screens/UsageAndPlansScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
 import { AdminConsoleScreen } from "../screens/AdminConsoleScreen";
@@ -42,6 +43,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       SharedDocuments: "shared",
       Conversations: "conversations",
       Academics: "academics",
+      SubjectDetail: "subjects/:subjectId",
       UsageAndPlans: "usage",
       Profile: "profile",
       AdminConsole: "admin",
@@ -79,8 +81,20 @@ export function AppNavigator() {
   };
 
   return (
-    <NavigationContainer linking={linking} theme={navTheme}>
-      <Stack.Navigator screenOptions={{ headerShown: false, animation: "fade" }}>
+    <NavigationContainer
+      linking={linking}
+      theme={navTheme}
+      onStateChange={() => {
+        if (
+          Platform.OS === "web" &&
+          typeof document !== "undefined" &&
+          document.activeElement instanceof HTMLElement
+        ) {
+          document.activeElement.blur();
+        }
+      }}
+    >
+      <Stack.Navigator screenOptions={{ headerShown: false, animation: "none" }}>
         {!user ? (
           <>
             <Stack.Screen name="Landing" component={LandingScreen} />
@@ -99,6 +113,7 @@ export function AppNavigator() {
             <Stack.Screen name="SharedDocuments" component={SharedDocumentsScreen} />
             <Stack.Screen name="Conversations" component={ConversationsScreen} />
             <Stack.Screen name="Academics" component={AcademicsScreen} />
+            <Stack.Screen name="SubjectDetail" component={SubjectDetailScreen} />
             <Stack.Screen name="UsageAndPlans" component={UsageAndPlansScreen} />
             <Stack.Screen name="Profile" component={ProfileScreen} />
             {user.role === "admin" ? (

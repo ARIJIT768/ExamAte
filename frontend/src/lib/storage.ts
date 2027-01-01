@@ -9,6 +9,7 @@ const KNOWN_KEYS = [
   "exammate_refresh_token",
   "exammate_device_fp",
   "exammate_theme",
+  "exammate_cached_user",
 ];
 
 function getWebStorage(): Storage | null {

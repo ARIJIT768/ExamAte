@@ -231,9 +231,11 @@ class OpenRouterAdapter(BaseAIProvider):
             "model": model_id,
             "messages": _build_openai_messages(system_instruction, user_prompt, history),
             "temperature": temperature,
+            # Keep free reasoning models from exhausting short token budgets before emitting answer text.
+            "reasoning": {"effort": "low", "exclude": True},
         }
         if max_tokens:
-            payload["max_tokens"] = max_tokens
+            payload["max_tokens"] = max(max_tokens, 256) if model_id == "openrouter/free" else max_tokens
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
 
