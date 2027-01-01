@@ -1,0 +1,7 @@
+-r requirements.txt
+# Dedicated heavy Docling worker dependencies (run in worker/local ingestion env, not Render 512 MB free web tier)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.6,<3.0
+torchvision>=0.21,<1.0
+docling==2.159.2
+onnxruntime>=1.20,<2.0

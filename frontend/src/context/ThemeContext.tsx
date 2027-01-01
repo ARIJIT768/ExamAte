@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import { Platform, useColorScheme } from "react-native";
 import { DARK_THEME, LIGHT_THEME, ThemePalette } from "../theme/colors";
 import { getItem, setItemSync } from "../lib/storage";
+import { injectWebA11yAndMotionCss } from "../lib/useReducedMotion";
 
 type ThemeMode = "light" | "dark";
 
@@ -36,8 +37,28 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (Platform.OS === "web" && typeof document !== "undefined") {
+      injectWebA11yAndMotionCss();
+      const bg = theme === "dark" ? DARK_THEME.bg : LIGHT_THEME.bg;
       document.documentElement.setAttribute("data-theme", theme);
-      document.body.style.backgroundColor = theme === "dark" ? DARK_THEME.bg : LIGHT_THEME.bg;
+      document.documentElement.style.colorScheme = theme;
+      document.body.style.backgroundColor = bg;
+
+      const ensureMeta = (name: string, content: string) => {
+        let el = document.querySelector(`meta[name="${name}"]`) as HTMLMetaElement | null;
+        if (!el) {
+          el = document.createElement("meta");
+          el.name = name;
+          document.head.appendChild(el);
+        }
+        el.content = content;
+      };
+      ensureMeta("theme-color", bg);
+      ensureMeta("apple-mobile-web-app-capable", "yes");
+      ensureMeta("apple-mobile-web-app-status-bar-style", theme === "dark" ? "black-translucent" : "default");
+      const viewport = document.querySelector('meta[name="viewport"]') as HTMLMetaElement | null;
+      if (viewport && !viewport.content.includes("viewport-fit=cover")) {
+        viewport.content = `${viewport.content}, viewport-fit=cover`;
+      }
     }
   }, [theme]);
 

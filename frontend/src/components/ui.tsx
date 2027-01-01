@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { Check, ChevronDown, Search, X } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
+import { useReducedMotion } from "../lib/useReducedMotion";
 import { RADIUS } from "../theme/colors";
 
 export function Card({
@@ -136,6 +137,7 @@ export function AppButton({
   style?: ViewStyle;
 }) {
   const { colors } = useTheme();
+  const reducedMotion = useReducedMotion();
   const isDisabled = disabled || loading;
 
   const bg =
@@ -171,13 +173,18 @@ export function AppButton({
     <Pressable
       onPress={onPress}
       disabled={isDisabled}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      hitSlop={small ? 4 : 0}
       style={({ pressed }) => [
         styles.btn,
         small && styles.btnSmall,
         {
           backgroundColor: bg,
           borderColor,
-          opacity: isDisabled ? 0.55 : pressed ? 0.85 : 1,
+          opacity: isDisabled ? 0.55 : pressed ? 0.86 : 1,
+          transform: !reducedMotion && pressed && !isDisabled ? [{ scale: 0.985 }] : undefined,
         },
         style,
       ]}
@@ -249,6 +256,7 @@ export function InputField({
     <View style={styles.field}>
       {label ? <Text style={[styles.label, { color: colors.text }]}>{label}</Text> : null}
       <TextInput
+        accessibilityLabel={label || props.placeholder}
         placeholderTextColor={colors.textMuted}
         {...props}
         style={[
@@ -299,6 +307,7 @@ export function SelectDropdown({
   disabled?: boolean;
 }) {
   const { colors } = useTheme();
+  const reducedMotion = useReducedMotion();
   const { width } = useWindowDimensions();
   const isSheetMobile = width < 720;
   const [open, setOpen] = useState(false);
@@ -328,6 +337,10 @@ export function SelectDropdown({
           }
         }}
         disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={label || placeholder}
+        accessibilityState={{ expanded: open, disabled }}
+        hitSlop={compact ? 6 : 0}
         style={({ pressed }) => [
           compact ? styles.dropdownTriggerCompact : styles.dropdownTrigger,
           compact && maxWidth ? { maxWidth } : null,
@@ -354,7 +367,7 @@ export function SelectDropdown({
       <Modal
         visible={open}
         transparent
-        animationType={isSheetMobile ? "slide" : "fade"}
+        animationType={reducedMotion ? "none" : isSheetMobile ? "slide" : "fade"}
         onRequestClose={() => setOpen(false)}
       >
         <Pressable

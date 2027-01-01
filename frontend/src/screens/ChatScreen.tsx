@@ -36,6 +36,7 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { api } from "../lib/api";
+import { useReducedMotion } from "../lib/useReducedMotion";
 import type { ChatMessage, Conversation, DocumentItem, ExamMode, Subject } from "../types";
 import type { RootStackParamList } from "../navigation/types";
 import { RADIUS } from "../theme/colors";
@@ -131,6 +132,7 @@ export function ChatScreen() {
   const { colors } = useTheme();
   const { showToast } = useToast();
   const { width } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
   const isWide = width >= 1020;
   const isSheetMobile = width < 720;
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -151,6 +153,7 @@ export function ChatScreen() {
   const [maxMarks, setMaxMarks] = useState("10");
   const [liveReply, setLiveReply] = useState(true);
   const [streamingText, setStreamingText] = useState("");
+  const [composerFocused, setComposerFocused] = useState(false);
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -718,7 +721,8 @@ export function ChatScreen() {
                 {
                   borderRadius: isSheetMobile ? 24 : 16,
                   backgroundColor: colors.bgCard,
-                  borderColor: colors.borderStrong,
+                  borderColor: composerFocused ? colors.accent : colors.borderStrong,
+                  borderWidth: composerFocused ? 1.5 : 1,
                 },
               ]}
             >
@@ -752,6 +756,11 @@ export function ChatScreen() {
               ) : null}
 
               <TextInput
+                accessibilityLabel={
+                  mode === "evaluate"
+                    ? "Enter the exam question"
+                    : "Ask anything from your notes, past papers, or syllabus"
+                }
                 placeholder={
                   mode === "evaluate"
                     ? "Enter the exam question..."
@@ -760,6 +769,8 @@ export function ChatScreen() {
                 placeholderTextColor={colors.textMuted}
                 value={prompt}
                 onChangeText={setPrompt}
+                onFocus={() => setComposerFocused(true)}
+                onBlur={() => setComposerFocused(false)}
                 multiline
                 onKeyPress={(e) => {
                   if (
@@ -861,6 +872,10 @@ export function ChatScreen() {
                       </Text>
                       <Pressable
                         onPress={() => setLiveReply((v) => !v)}
+                        accessibilityRole="button"
+                        accessibilityLabel={liveReply ? "Live streaming enabled" : "Instant reply enabled"}
+                        accessibilityState={{ selected: liveReply }}
+                        hitSlop={6}
                         style={[
                           styles.liveToggle,
                           {
@@ -884,6 +899,9 @@ export function ChatScreen() {
                   <Pressable
                     onPress={() => void handleSend()}
                     disabled={!prompt.trim() || sending}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: !prompt.trim() || sending }}
                     style={[
                       styles.sendCircle,
                       {
@@ -906,13 +924,16 @@ export function ChatScreen() {
         <Modal
           visible={historyOpen}
           transparent
-          animationType="fade"
+          animationType={reducedMotion ? "none" : "fade"}
           onRequestClose={() => setHistoryOpen(false)}
         >
           <View style={styles.drawerBackdrop}>
             <View style={[styles.drawerPanel, { backgroundColor: colors.bg }]}>
               <Pressable
                 onPress={() => setHistoryOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close recent chats"
+                hitSlop={10}
                 style={styles.drawerClose}
               >
                 <X size={18} color={colors.text} strokeWidth={1.75} />
@@ -927,7 +948,7 @@ export function ChatScreen() {
       <Modal
         visible={sourcesModalOpen}
         transparent
-        animationType={isSheetMobile ? "slide" : "fade"}
+        animationType={reducedMotion ? "none" : isSheetMobile ? "slide" : "fade"}
         onRequestClose={() => setSourcesModalOpen(false)}
       >
         <Pressable
@@ -944,7 +965,12 @@ export function ChatScreen() {
           >
             <View style={[styles.sourcesHeader, { borderBottomColor: colors.border }]}>
               <Text style={[styles.sourcesTitle, { color: colors.text }]}>Search Scope</Text>
-              <Pressable onPress={() => setSourcesModalOpen(false)} hitSlop={8}>
+              <Pressable
+                onPress={() => setSourcesModalOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close search scope"
+                hitSlop={10}
+              >
                 <X size={18} color={colors.textMuted} strokeWidth={1.75} />
               </Pressable>
             </View>

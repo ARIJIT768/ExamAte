@@ -8,6 +8,7 @@ export type RootStackParamList = {
   StudyStudio: undefined;
   Exports: undefined;
   Documents: undefined;
+  Ingestion: undefined;
   SharedDocuments: undefined;
   Conversations: undefined;
   Academics: undefined;

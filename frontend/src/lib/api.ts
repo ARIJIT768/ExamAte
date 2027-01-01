@@ -19,6 +19,9 @@ import type {
   Flashcard,
   FlashcardSet,
   GeneratedNote,
+  IngestionArtifactsResponse,
+  IngestionDocument,
+  IngestionJob,
   PaginatedResponse,
   PrivacySummary,
   QuestionPaper,
@@ -776,4 +779,106 @@ export const api = {
         body: JSON.stringify({ plan_slug: planSlug }),
       }
     ),
+
+  // Structured Docling PDF Ingestion
+  getIngestionDocuments: async () =>
+    unwrapList(
+      await apiFetch<IngestionDocument[] | PaginatedResponse<IngestionDocument>>(
+        "/ingestion/documents/"
+      )
+    ),
+
+  uploadIngestionDocument: async (payload: {
+    file: UploadFilePayload;
+    title?: string;
+    profile?: "balanced" | "digital_pdf_fast" | "scanned_pdf";
+    retain_source_pdf?: boolean;
+  }) => {
+    const fd = new FormData();
+    if (Platform.OS === "web" && "file" in payload.file && payload.file.file) {
+      fd.append("file", payload.file.file);
+    } else if (typeof File !== "undefined" && payload.file instanceof File) {
+      fd.append("file", payload.file);
+    } else {
+      fd.append("file", payload.file as unknown as Blob);
+    }
+    if (payload.title) fd.append("title", payload.title);
+    if (payload.profile) fd.append("profile", payload.profile);
+    if (payload.retain_source_pdf !== undefined) {
+      fd.append("retain_source_pdf", String(payload.retain_source_pdf));
+    }
+    return apiFetch<{
+      document: IngestionDocument;
+      job: IngestionJob;
+      status_url: string;
+      document_url: string;
+    }>("/ingestion/documents/", {
+      method: "POST",
+      body: fd,
+    });
+  },
+
+  importIngestionUrl: (payload: {
+    url: string;
+    title?: string;
+    profile?: "balanced" | "digital_pdf_fast" | "scanned_pdf";
+    license_name?: string;
+    rights_status?: string;
+    visibility?: string;
+  }) =>
+    apiFetch<{
+      document: IngestionDocument;
+      job: IngestionJob;
+      status_url: string;
+      document_url: string;
+    }>("/ingestion/import-url/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getIngestionJob: (jobId: string) =>
+    apiFetch<IngestionJob>(`/ingestion/jobs/${jobId}/`),
+
+  getIngestionArtifacts: (documentId: string) =>
+    apiFetch<IngestionArtifactsResponse>(`/ingestion/documents/${documentId}/artifacts/`),
+
+  reprocessIngestionDocument: (
+    documentId: string,
+    payload: { profile?: "balanced" | "digital_pdf_fast" | "scanned_pdf" } = {}
+  ) =>
+    apiFetch<{ job: IngestionJob; status_url: string }>(
+      `/ingestion/documents/${documentId}/reprocess/`,
+      {
+        method: "POST",
+        body: JSON.stringify({ ...payload, force: true }),
+      }
+    ),
+
+  deleteIngestionDocument: (documentId: string) =>
+    apiFetch(`/ingestion/documents/${documentId}/`, { method: "DELETE" }),
+
+  downloadIngestionArtifact: (documentId: string, versionId: string, kind: "json" | "markdown" | "chunks" | "manifest" | "zip", filename: string) =>
+    downloadAuthenticatedFile(
+      `${API_BASE}/ingestion/documents/${documentId}/artifacts/?version_id=${encodeURIComponent(versionId)}&download=${kind}`,
+      filename
+    ),
+
+  fetchAuthenticatedImageUri: async (relativeUrl: string): Promise<string | null> => {
+    const token = getAccessToken();
+    const fullUrl = relativeUrl.startsWith("http")
+      ? relativeUrl
+      : `${API_BASE.replace(/\/api$/, "")}${relativeUrl}`;
+    if (Platform.OS !== "web") {
+      return fullUrl;
+    }
+    const res = await fetch(fullUrl, {
+      headers: {
+        "X-Device-Fingerprint": getDeviceFingerprint(),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
 };

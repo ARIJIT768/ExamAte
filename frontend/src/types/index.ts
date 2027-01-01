@@ -506,3 +506,111 @@ export interface PaginatedResponse<T> {
   previous: string | null;
   results: T[];
 }
+
+export interface IngestionVersion {
+  id: string;
+  version_number: number;
+  source_sha256: string;
+  docling_version: string;
+  pipeline_version: string;
+  profile: "balanced" | "digital_pdf_fast" | "scanned_pdf";
+  status: string;
+  source_file_retained: boolean;
+  page_count: number;
+  extracted_char_count: number;
+  table_count: number;
+  picture_count: number;
+  chunk_count: number;
+  warnings: string[];
+  stats: {
+    elapsed_seconds?: number;
+    failed_pages?: number[];
+    tokenizer_name?: string;
+    [key: string]: unknown;
+  };
+  created_at: string;
+}
+
+export interface IngestionJob {
+  id: string;
+  document_id: string;
+  document_status: string;
+  document_title: string;
+  original_filename: string;
+  version_id: string | null;
+  celery_task_id: string;
+  status: string;
+  stage: string;
+  progress: number;
+  last_completed_page: number;
+  total_pages: number;
+  attempt_count: number;
+  error_code: string;
+  error_message: string;
+  warnings: string[];
+  stats: Record<string, unknown>;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface IngestionDocument {
+  id: string;
+  title: string;
+  original_filename: string;
+  source_type: "upload" | "url" | "local_batch";
+  source_url: string;
+  publisher_or_owner: string;
+  license_name: string;
+  license_url: string;
+  rights_status: string;
+  visibility: string;
+  document_category: string;
+  file_size: number;
+  content_sha256: string;
+  page_count: number;
+  chunk_count: number;
+  current_version: number;
+  processing_status: string;
+  ingestion_stage: string;
+  processing_progress: number;
+  processing_error: string;
+  latest_version: IngestionVersion | null;
+  latest_job: IngestionJob | null;
+  upload_timestamp: string;
+  updated_at: string;
+}
+
+export interface IngestionImageAsset {
+  id: string;
+  asset_index: number;
+  page_number: number;
+  width: number;
+  height: number;
+  image_format: string;
+  mime_type: string;
+  file_size: number;
+  checksum: string;
+  caption: string;
+  nearby_heading: string;
+  extraction_method: "embedded_image" | "page_region_crop";
+  review_status: string;
+  source_url: string;
+  license_name: string;
+  download_url: string;
+}
+
+export interface IngestionArtifactsResponse {
+  document_id: string;
+  version: IngestionVersion;
+  artifacts: {
+    json: string;
+    markdown: string;
+    chunks: string;
+    manifest: string;
+    zip: string;
+  };
+  markdown_preview: string;
+  manifest: Record<string, unknown>;
+  images: IngestionImageAsset[];
+}

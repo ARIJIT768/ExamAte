@@ -15,6 +15,7 @@ import { MockExamsScreen } from "../screens/MockExamsScreen";
 import { StudyStudioScreen } from "../screens/StudyStudioScreen";
 import { ExportsScreen } from "../screens/ExportsScreen";
 import { DocumentsScreen } from "../screens/DocumentsScreen";
+import { IngestionScreen } from "../screens/IngestionScreen";
 import { SharedDocumentsScreen } from "../screens/SharedDocumentsScreen";
 import { ConversationsScreen } from "../screens/ConversationsScreen";
 import { AcademicsScreen } from "../screens/AcademicsScreen";
@@ -37,6 +38,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       StudyStudio: "studio",
       Exports: "exports",
       Documents: "documents",
+      Ingestion: "ingestion",
       SharedDocuments: "shared",
       Conversations: "conversations",
       Academics: "academics",
@@ -93,6 +95,7 @@ export function AppNavigator() {
             <Stack.Screen name="StudyStudio" component={StudyStudioScreen} />
             <Stack.Screen name="Exports" component={ExportsScreen} />
             <Stack.Screen name="Documents" component={DocumentsScreen} />
+            <Stack.Screen name="Ingestion" component={IngestionScreen} />
             <Stack.Screen name="SharedDocuments" component={SharedDocumentsScreen} />
             <Stack.Screen name="Conversations" component={ConversationsScreen} />
             <Stack.Screen name="Academics" component={AcademicsScreen} />

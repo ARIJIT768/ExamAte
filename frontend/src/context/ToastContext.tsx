@@ -42,11 +42,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const showToast = useCallback((message: string, type: ToastItem["type"] = "info") => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev, { id, message, type }]);
-    const timer = setTimeout(() => {
-      timersRef.current.delete(id);
-      setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 4000);
-    timersRef.current.set(id, timer);
+    // WCAG 2.2: keep error notifications persistent until dismissed so users never miss failures
+    if (type !== "error") {
+      const timer = setTimeout(() => {
+        timersRef.current.delete(id);
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, 4500);
+      timersRef.current.set(id, timer);
+    }
   }, []);
 
   return (

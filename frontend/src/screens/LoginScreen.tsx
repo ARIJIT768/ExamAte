@@ -69,6 +69,9 @@ export function LoginScreen() {
             placeholder="you@college.edu"
             keyboardType="email-address"
             autoCapitalize="none"
+            autoComplete="email"
+            textContentType="emailAddress"
+            returnKeyType="next"
             value={email}
             onChangeText={setEmail}
           />
@@ -76,6 +79,10 @@ export function LoginScreen() {
             label="Password"
             placeholder="Enter your password"
             secureTextEntry
+            autoComplete="current-password"
+            textContentType="password"
+            returnKeyType="done"
+            onSubmitEditing={() => void handleSubmit()}
             value={password}
             onChangeText={setPassword}
           />

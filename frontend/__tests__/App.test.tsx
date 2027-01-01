@@ -10,7 +10,10 @@ import { ChatScreen } from "../src/screens/ChatScreen";
 import { MockExamsScreen } from "../src/screens/MockExamsScreen";
 import { ExportsScreen } from "../src/screens/ExportsScreen";
 import { DocumentsScreen } from "../src/screens/DocumentsScreen";
+import { IngestionScreen } from "../src/screens/IngestionScreen";
 import { UsageAndPlansScreen } from "../src/screens/UsageAndPlansScreen";
+import { ToastBanner } from "../src/components/ToastBanner";
+import { useToast } from "../src/context/ToastContext";
 import { api } from "../src/lib/api";
 
 jest.mock("../src/context/AuthContext", () => ({
@@ -369,5 +372,89 @@ describe("ExamAte React Native Screens", () => {
       expect(screen.getByText("460 / 500")).toBeTruthy();
       expect(screen.getByText("ExamAte Plus")).toBeTruthy();
     });
+  });
+
+  it("renders IngestionScreen converter list and stats", async () => {
+    jest.spyOn(api, "getIngestionDocuments").mockResolvedValue([
+      {
+        id: "ing1",
+        title: "Open Engineering Notes",
+        original_filename: "notes.pdf",
+        source_type: "upload",
+        source_url: "",
+        publisher_or_owner: "",
+        license_name: "CC-BY-4.0",
+        license_url: "",
+        rights_status: "approved",
+        visibility: "private",
+        document_category: "reference",
+        file_size: 20480,
+        content_sha256: "abc123",
+        page_count: 5,
+        chunk_count: 8,
+        current_version: 1,
+        processing_status: "completed",
+        ingestion_stage: "COMPLETED",
+        processing_progress: 100,
+        processing_error: "",
+        latest_version: {
+          id: "v1",
+          version_number: 1,
+          source_sha256: "abc123",
+          docling_version: "2.159.2",
+          pipeline_version: "docling-2-v1",
+          profile: "balanced",
+          status: "completed",
+          source_file_retained: true,
+          page_count: 5,
+          extracted_char_count: 4200,
+          table_count: 1,
+          picture_count: 2,
+          chunk_count: 8,
+          warnings: [],
+          stats: {},
+          created_at: "2027-01-01T00:00:00Z",
+        },
+        latest_job: null,
+        upload_timestamp: "2027-01-01T00:00:00Z",
+        updated_at: "2027-01-01T00:00:00Z",
+      },
+    ]);
+
+    await wrap(<IngestionScreen />);
+    await waitFor(() => {
+      expect(screen.getByText("PDF Ingestion & Conversion")).toBeTruthy();
+      expect(screen.getByText("Open Engineering Notes")).toBeTruthy();
+      expect(screen.getByText("Pages: 5")).toBeTruthy();
+      expect(screen.getByText("Chunks: 8")).toBeTruthy();
+    });
+  });
+
+  it("keeps error notifications visible until explicitly dismissed", async () => {
+    const TriggerError = () => {
+      const { showToast } = useToast();
+      return (
+        <>
+          <ToastBanner />
+          <React.Fragment>
+            {(() => {
+              const { AppButton } = require("../src/components/ui");
+              return (
+                <AppButton
+                  title="Trigger Error"
+                  onPress={() => showToast("Network upload failed", "error")}
+                />
+              );
+            })()}
+          </React.Fragment>
+        </>
+      );
+    };
+
+    await wrap(<TriggerError />);
+    await fireEvent.press(screen.getByLabelText("Trigger Error"));
+    expect(screen.getByText("Network upload failed")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Dismiss notification"));
+    expect(screen.queryByText("Network upload failed")).toBeNull();
   });
 });

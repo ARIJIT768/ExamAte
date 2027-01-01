@@ -19,6 +19,7 @@ urlpatterns = [
     path("api/auth/", include("accounts.urls")),
     path("api/academics/", include("academics.urls")),
     path("api/documents/", include("documents.urls")),
+    path("api/ingestion/", include("documents.ingestion_urls")),
     path("api/chat/", include("chat.urls")),
     path("api/ai/", include("ai_engine.urls")),
     path("api/gateway/", include("ai_gateway.urls")),

@@ -32,6 +32,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
+import { useReducedMotion } from "../lib/useReducedMotion";
 import type { UsageAccount } from "../types";
 import type { RootStackParamList, RouteName } from "../navigation/types";
 import { RADIUS } from "../theme/colors";
@@ -52,6 +53,7 @@ const NAV_ITEMS: NavItem[] = [
   { route: "StudyStudio", label: "Notes & Flashcards", group: "Study", icon: Layers },
   { route: "Exports", label: "Printable Downloads", group: "Study", icon: Printer },
   { route: "Documents", label: "My Notes & PDFs", group: "Library", icon: FolderOpen },
+  { route: "Ingestion", label: "PDF Converter", group: "Library", icon: FileCheck2 },
   { route: "SharedDocuments", label: "Shared With Me", group: "Library", icon: Users },
   { route: "Academics", label: "Subjects & Syllabus", group: "Library", icon: BookOpen },
   { route: "UsageAndPlans", label: "Usage & Plans", group: "Account", icon: Wallet },
@@ -94,6 +96,7 @@ export function AppShell({
   const [usage, setUsage] = useState<UsageAccount | null>(null);
   const { user, logout } = useAuth();
   const { colors, isDark, toggleTheme } = useTheme();
+  const reducedMotion = useReducedMotion();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   useEffect(() => {
@@ -142,7 +145,12 @@ export function AppShell({
           </View>
         </Pressable>
         {!isWide ? (
-          <Pressable onPress={() => setDrawerOpen(false)} hitSlop={8}>
+          <Pressable
+            onPress={() => setDrawerOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close navigation menu"
+            hitSlop={10}
+          >
             <X size={18} color={colors.textMuted} strokeWidth={1.75} />
           </Pressable>
         ) : null}
@@ -162,6 +170,9 @@ export function AppShell({
                   <Pressable
                     key={item.route}
                     onPress={() => navigateTo(item.route)}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.label}
+                    accessibilityState={{ selected: active }}
                     style={({ pressed }) => [
                       styles.navItem,
                       active
@@ -246,6 +257,8 @@ export function AppShell({
         <View style={styles.footerActions}>
           <Pressable
             onPress={toggleTheme}
+            accessibilityRole="button"
+            accessibilityLabel={isDark ? "Switch to light mode" : "Switch to dark mode"}
             style={[
               styles.iconActionBtn,
               { borderColor: colors.border, backgroundColor: colors.bgCard },
@@ -262,6 +275,8 @@ export function AppShell({
           </Pressable>
           <Pressable
             onPress={() => void logout()}
+            accessibilityRole="button"
+            accessibilityLabel="Sign out"
             style={[
               styles.iconActionBtn,
               { borderColor: colors.border, backgroundColor: colors.bgCard },
@@ -345,7 +360,9 @@ export function AppShell({
                     key={tab.route}
                     onPress={() => navigateTo(tab.route)}
                     style={styles.mobileTabItem}
+                    accessibilityRole="button"
                     accessibilityLabel={tab.label}
+                    accessibilityState={{ selected: active }}
                   >
                     <View
                       style={[
@@ -383,7 +400,7 @@ export function AppShell({
         <Modal
           visible={drawerOpen}
           transparent
-          animationType="fade"
+          animationType={reducedMotion ? "none" : "fade"}
           onRequestClose={() => setDrawerOpen(false)}
         >
           <View style={styles.drawerBackdrop}>
@@ -597,11 +614,11 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   menuButton: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 19,
+    borderRadius: 22,
   },
   mobileTitleRow: {
     flexDirection: "row",

@@ -1,5 +1,6 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react-native";
 import { useToast } from "../context/ToastContext";
 import { useTheme } from "../context/ThemeContext";
@@ -8,11 +9,15 @@ import { RADIUS } from "../theme/colors";
 export function ToastBanner() {
   const { toasts, dismissToast } = useToast();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   if (toasts.length === 0) return null;
 
   return (
-    <View style={styles.container} pointerEvents="box-none">
+    <View
+      style={[styles.container, { top: Math.max(14, insets.top + 8) }]}
+      pointerEvents="box-none"
+    >
       {toasts.map((toast) => {
         const isSuccess = toast.type === "success";
         const isError = toast.type === "error";
@@ -26,6 +31,8 @@ export function ToastBanner() {
         return (
           <View
             key={toast.id}
+            accessibilityRole="alert"
+            accessibilityLiveRegion={isError ? "assertive" : "polite"}
             style={[
               styles.toast,
               {
@@ -47,7 +54,9 @@ export function ToastBanner() {
             </Text>
             <Pressable
               onPress={() => dismissToast(toast.id)}
+              accessibilityRole="button"
               accessibilityLabel="Dismiss notification"
+              style={styles.dismissBtn}
               hitSlop={8}
             >
               <X size={15} color={colors.textMuted} strokeWidth={1.75} />
@@ -91,5 +100,11 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: "500",
     lineHeight: 19,
+  },
+  dismissBtn: {
+    minWidth: 32,
+    minHeight: 32,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

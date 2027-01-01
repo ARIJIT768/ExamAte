@@ -28,8 +28,8 @@ class DocumentShareSerializer(serializers.ModelSerializer):
 
 
 class DocumentSerializer(serializers.ModelSerializer):
-    owner_email = serializers.EmailField(source="owner.email", read_only=True)
-    owner_name = serializers.CharField(source="owner.full_name", read_only=True)
+    owner_email = serializers.EmailField(source="owner.email", read_only=True, allow_null=True)
+    owner_name = serializers.CharField(source="owner.full_name", read_only=True, allow_null=True)
     is_owner = serializers.SerializerMethodField()
     course_name = serializers.CharField(source="course.__str__", read_only=True)
     semester_name = serializers.CharField(source="semester.name", read_only=True)
@@ -189,7 +189,7 @@ class DocumentUploadSerializer(serializers.Serializer):
             semester=semester,
             subject=subject,
             description=validated_data.get("description", "").strip(),
-            visibility=requested_visibility if (requested_visibility != Document.Visibility.GROUP or is_privileged) else Document.Visibility.PRIVATE,
+            visibility=requested_visibility if (requested_visibility not in (Document.Visibility.GROUP, Document.Visibility.PUBLIC_LICENSED) or is_privileged) else Document.Visibility.PRIVATE,
             group_share_approved=approved_group,
             rights_attested=bool(validated_data.get("rights_attested", True)),
             rights_attested_at=timezone.now(),
