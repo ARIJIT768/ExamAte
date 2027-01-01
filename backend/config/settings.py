@@ -136,7 +136,7 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
-STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local").strip().lower()
+STORAGE_BACKEND = "local" if _is_test_run else os.getenv("STORAGE_BACKEND", "local").strip().lower()
 raw_media_root = os.getenv("MEDIA_ROOT", "media")
 MEDIA_ROOT = Path(raw_media_root) if Path(raw_media_root).is_absolute() else BASE_DIR / raw_media_root
 MEDIA_URL = "/private-media/"
@@ -145,11 +145,19 @@ if STORAGE_BACKEND == "s3":
     AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID", "")
     AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY", "")
     AWS_STORAGE_BUCKET_NAME = os.getenv("AWS_STORAGE_BUCKET_NAME", "")
-    AWS_S3_ENDPOINT_URL = os.getenv("AWS_S3_ENDPOINT_URL", "") or None
-    AWS_S3_REGION_NAME = os.getenv("AWS_S3_REGION_NAME", "auto")
+    AWS_S3_ENDPOINT_URL = (
+        os.getenv("AWS_S3_ENDPOINT_URL", "").strip()
+        or os.getenv("AWS_ENDPOINT_URL_S3", "").strip()
+        or None
+    )
+    AWS_S3_REGION_NAME = (
+        os.getenv("AWS_S3_REGION_NAME", "").strip()
+        or os.getenv("AWS_REGION", "").strip()
+        or "auto"
+    )
     AWS_S3_SIGNATURE_VERSION = os.getenv("AWS_S3_SIGNATURE_VERSION", "s3v4")
     AWS_S3_ADDRESSING_STYLE = os.getenv("AWS_S3_ADDRESSING_STYLE", "path")
-    AWS_DEFAULT_ACL = "private"
+    AWS_DEFAULT_ACL = os.getenv("AWS_DEFAULT_ACL", "").strip() or None
     AWS_QUERYSTRING_AUTH = True
     PRESIGNED_URL_EXPIRY_SECONDS = int(os.getenv("PRESIGNED_URL_EXPIRY_SECONDS", "300"))
     STORAGES = {

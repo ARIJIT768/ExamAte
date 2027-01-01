@@ -2,9 +2,8 @@
 
 This repository is pre-configured for zero-cost / free-tier cloud deployment across:
 - **Render** (`backend/` Docker Web Service + `frontend/` Static Site via `render.yaml`)
-- **Neon** (Free Serverless PostgreSQL + `pgvector`)
+- **Neon** (Free Serverless PostgreSQL + `pgvector` + S3-compatible **Neon Object Storage**, no card required)
 - **Upstash** (Free Serverless Redis `rediss://`)
-- **Cloudflare R2** (10 GB Free Private Object Storage for PDFs & Exports)
 - **Expo EAS** (Mobile Android APK/AAB, iOS, & Over-The-Air JS/UI Updates via `expo-updates`)
 
 ---
@@ -25,14 +24,13 @@ This repository is pre-configured for zero-cost / free-tier cloud deployment acr
 2. Copy the TLS Redis URL (`rediss://default:<PASSWORD>@<HOST>:6379`).
    *(Django & Celery in `backend/config/settings.py` automatically handle `rediss://` TLS settings.)*
 
-### 1.3 Private PDF & Export Storage (Cloudflare R2)
-1. In Cloudflare Dashboard -> **R2 Object Storage**, create a private bucket (e.g. `examate-private-media`).
-2. Under **Manage R2 API Tokens**, create an **Object Read & Write** token scoped to that bucket.
-3. Note:
-   - `AWS_ACCESS_KEY_ID`
-   - `AWS_SECRET_ACCESS_KEY`
-   - `AWS_STORAGE_BUCKET_NAME` (`examate-private-media`)
-   - `AWS_S3_ENDPOINT_URL` (`https://<YOUR_CLOUDFLARE_ACCOUNT_ID>.r2.cloudflarestorage.com`)
+### 1.3 Private PDF & Export Storage (Neon Object Storage — No Card Required)
+Your Neon project (`aws-ap-southeast-1`) includes S3-compatible private Object Storage (`examate-private-media`), already pulled into your local `.env`:
+- `AWS_ACCESS_KEY_ID`
+- `AWS_SECRET_ACCESS_KEY`
+- `AWS_STORAGE_BUCKET_NAME` (`examate-private-media`)
+- `AWS_S3_ENDPOINT_URL` -> copy `AWS_ENDPOINT_URL_S3` from `.env` (`https://br-falling-breeze-bs1agn9k.storage.c-7.ap-southeast-1.aws.neon.tech`)
+- `AWS_S3_REGION_NAME` -> `ap-southeast-1`
 
 ---
 
