@@ -328,6 +328,7 @@ export function AppShell({
           ) : (
             <ScrollView
               style={styles.mainScroll}
+              contentInsetAdjustmentBehavior="automatic"
               contentContainerStyle={[
                 styles.mainContent,
                 {
@@ -501,6 +502,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8.5,
     borderRadius: RADIUS.md,
+    borderCurve: "continuous",
     borderWidth: 1,
     borderColor: "transparent",
   },
@@ -532,6 +534,7 @@ const styles = StyleSheet.create({
   usagePts: {
     fontSize: 12,
     fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
   progressTrack: {
     height: 3,

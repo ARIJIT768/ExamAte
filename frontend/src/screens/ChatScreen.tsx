@@ -532,6 +532,7 @@ export function ChatScreen() {
           <ScrollView
             ref={scrollRef}
             style={styles.threadScroll}
+            contentInsetAdjustmentBehavior="automatic"
             contentContainerStyle={[
               styles.threadContent,
               {
@@ -1302,6 +1303,7 @@ const styles = StyleSheet.create({
     alignSelf: "flex-end",
     maxWidth: "80%",
     borderRadius: RADIUS.xl,
+    borderCurve: "continuous",
     borderWidth: 1,
     paddingHorizontal: 16,
     paddingVertical: 11,
@@ -1360,6 +1362,7 @@ const styles = StyleSheet.create({
     width: "100%",
     alignSelf: "center",
     borderRadius: 16,
+    borderCurve: "continuous",
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingTop: 10,

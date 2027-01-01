@@ -27,14 +27,14 @@ export function MarkdownBlock({ content }: MarkdownBlockProps) {
                 { backgroundColor: colors.bgElevated, borderColor: colors.border },
               ]}
             >
-              <Text style={[styles.codeText, { color: colors.text }]}>{block.text}</Text>
+              <Text selectable style={[styles.codeText, { color: colors.text }]}>{block.text}</Text>
             </View>
           );
         }
         if (block.type === "h1" || block.type === "h2" || block.type === "h3") {
           const fontSize = block.type === "h1" ? 18 : block.type === "h2" ? 16 : 14.5;
           return (
-            <Text key={idx} style={[styles.heading, { color: colors.text, fontSize }]}>
+            <Text selectable key={idx} style={[styles.heading, { color: colors.text, fontSize }]}>
               {renderInline(block.text, colors.text, colors.bgElevated)}
             </Text>
           );
@@ -47,7 +47,7 @@ export function MarkdownBlock({ content }: MarkdownBlockProps) {
                   <Text style={[styles.bullet, { color: colors.accent }]}>
                     {block.type === "ol" ? `${j + 1}.` : "•"}
                   </Text>
-                  <Text style={[styles.body, { color: colors.text, flex: 1 }]}>
+                  <Text selectable style={[styles.body, { color: colors.text, flex: 1 }]}>
                     {renderInline(item, colors.text, colors.bgElevated)}
                   </Text>
                 </View>
@@ -57,7 +57,7 @@ export function MarkdownBlock({ content }: MarkdownBlockProps) {
         }
         if (block.type === "p") {
           return (
-            <Text key={idx} style={[styles.body, { color: colors.text }]}>
+            <Text selectable key={idx} style={[styles.body, { color: colors.text }]}>
               {renderInline(block.text, colors.text, colors.bgElevated)}
             </Text>
           );

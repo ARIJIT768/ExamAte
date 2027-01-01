@@ -49,7 +49,7 @@ export function ToastBanner() {
             ) : (
               <Info size={16} color={iconColor} strokeWidth={1.75} />
             )}
-            <Text style={[styles.text, { color: colors.text }]} numberOfLines={3}>
+            <Text selectable style={[styles.text, { color: colors.text }]} numberOfLines={3}>
               {toast.message}
             </Text>
             <Pressable
@@ -87,13 +87,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 11,
     borderRadius: RADIUS.lg,
+    borderCurve: "continuous",
     borderWidth: 1,
     borderLeftWidth: 4,
-    shadowColor: "#0f172a",
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
+    boxShadow: "0 4px 12px rgba(15, 23, 42, 0.08)",
   },
   text: {
     flex: 1,

@@ -394,7 +394,7 @@ export function IngestionScreen() {
                 ) : null}
 
                 {doc.processing_error ? (
-                  <Text style={[styles.muted, { color: "#EF4444" }]}>
+                  <Text selectable style={[styles.muted, { color: "#EF4444" }]}>
                     {doc.processing_error}
                   </Text>
                 ) : null}

@@ -555,6 +555,7 @@ export function LoadingBlock({ label = "Loading..." }: { label?: string }) {
 const styles = StyleSheet.create({
   card: {
     borderRadius: RADIUS.lg,
+    borderCurve: "continuous",
     borderWidth: 1,
     padding: 16,
     gap: 12,
@@ -597,6 +598,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: RADIUS.md,
+    borderCurve: "continuous",
     borderWidth: 1,
   },
   btnSmall: {
@@ -632,6 +634,7 @@ const styles = StyleSheet.create({
   input: {
     borderWidth: 1,
     borderRadius: RADIUS.md,
+    borderCurve: "continuous",
     minHeight: 44,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -695,13 +698,10 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     maxHeight: "78%",
     borderRadius: RADIUS.xl,
+    borderCurve: "continuous",
     borderWidth: 1,
     overflow: "hidden",
-    shadowColor: "#0f172a",
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
+    boxShadow: "0 4px 12px rgba(15, 23, 42, 0.08)",
   },
   dropdownSheetMobile: {
     maxWidth: "100%",
@@ -733,6 +733,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 8,
     borderRadius: RADIUS.md,
+    borderCurve: "continuous",
     borderWidth: 1,
   },
   dropdownSearchInput: {
@@ -784,6 +785,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: RADIUS.md,
+    borderCurve: "continuous",
     borderWidth: 1,
   },
   chipText: {
