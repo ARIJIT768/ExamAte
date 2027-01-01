@@ -25,9 +25,9 @@ services:
       - key: DJANGO_CSRF_COOKIE_SECURE
         value: "True"
       - key: CORS_ALLOWED_ORIGINS
-        value: "https://examate-web.onrender.com,http://localhost:5173,http://localhost:8081"
+        value: "https://examate-web-p95d.onrender.com,http://localhost:5173,http://localhost:8081"
       - key: CSRF_TRUSTED_ORIGINS
-        value: "https://examate-web.onrender.com,https://examate-api.onrender.com"
+        value: "https://examate-web-p95d.onrender.com,https://examate-api-p95d.onrender.com"
       - key: WEB_CONCURRENCY
         value: "2"
       # Neon / Supabase Postgres URLs (?sslmode=require)
@@ -107,7 +107,7 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: EXPO_PUBLIC_API_BASE_URL
-        value: "https://examate-api.onrender.com/api"
+        value: "https://examate-api-p95d.onrender.com/api"
 
   # ---------------------------------------------------------------------------
   # Optional Paid Add-On: Dedicated Celery Worker (Render Starter Worker)
