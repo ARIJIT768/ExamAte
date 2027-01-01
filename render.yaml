@@ -5,6 +5,7 @@ services:
   - type: web
     name: examate-api
     runtime: docker
+    region: singapore
     rootDir: backend
     dockerfilePath: ./Dockerfile
     plan: free
