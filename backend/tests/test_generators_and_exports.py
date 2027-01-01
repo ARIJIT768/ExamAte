@@ -253,3 +253,41 @@ def test_deterministic_blueprint_validator_and_mock_paper_generation_plus_pdf_ex
     acc = get_or_create_usage_account(student_a)
     assert acc.exports_used == 3
     assert acc.credits_used == 6 + 3 + 3 + 2  # mock_exam(6) + notes(3) + flashcards(3) + eval(2)
+
+
+def test_question_paper_schema_coerces_small_llm_field_quirks():
+    from generators.schemas import QuestionPaperSchema
+
+    parsed = QuestionPaperSchema.model_validate(
+        {
+            "title": "DBMS Mock Paper",
+            "subject_code": "PCC-CS501",
+            "duration_minutes": 180,
+            "maximum_marks": 70,
+            "sections": [
+                {
+                    "name": "Group A",
+                    "instructions": None,
+                    "marks_each": 1,
+                    "required_attempts": 1,
+                    "question_count": 1,
+                    "questions": [
+                        {
+                            "question_number": 1,
+                            "question_text": "Define Third Normal Form (3NF).",
+                            "marks": 1,
+                            "difficulty": "Moderate",
+                            "options": None,
+                            "marking_rubric": "State 2NF requirement and no transitive dependency",
+                            "source_chunk_ids": None,
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    q = parsed.sections[0].questions[0]
+    assert q.question_number == "1"
+    assert q.difficulty == "medium"
+    assert q.options == []
+    assert q.marking_rubric == ["State 2NF requirement and no transitive dependency"]
