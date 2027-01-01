@@ -214,3 +214,34 @@ def test_hard_identity_scope_output_and_daily_usage_guardrails(student_a, makaut
         reserve_credits(user=student_a, task_class="exam_10", idempotency_key=f"daily_cap_{idx}")
     with pytest.raises(QuotaExceededError):
         reserve_credits(user=student_a, task_class="exam_10", idempotency_key="daily_cap_overflow")
+
+
+def test_cloudflare_adapter_handles_dict_json_response(settings, monkeypatch):
+    """Cloudflare json_mode returns result.response as a dict rather than a string."""
+    import json
+    from ai_gateway.adapters import CloudflareWorkersAIAdapter
+
+    settings.CLOUDFLARE_ACCOUNT_ID = "acc-test"
+    settings.CLOUDFLARE_AI_TOKEN = "tok-test"
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "result": {
+                    "response": {"title": "Mock Paper", "items": [{"q": "Define 3NF"}]},
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 12},
+                }
+            }
+
+    monkeypatch.setattr("ai_gateway.adapters.httpx.post", lambda *args, **kwargs: FakeResp())
+    res = CloudflareWorkersAIAdapter().generate(
+        model_id="@cf/meta/llama-3.1-8b-instruct",
+        system_instruction="Return JSON.",
+        user_prompt="Generate paper",
+        json_mode=True,
+    )
+    parsed = json.loads(res.text)
+    assert parsed["title"] == "Mock Paper"
+    assert parsed["items"][0]["q"] == "Define 3NF"

@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+import json
 import logging
 import time
 from typing import Iterator
@@ -41,6 +42,15 @@ class GatewayResponse:
     latency_ms: int = 0
     estimated_cost_usd: float = 0.0
     raw_metadata: dict = field(default_factory=dict)
+
+
+def _coerce_text(value: object) -> str:
+    """Normalize provider text or pre-parsed JSON objects into stripped text."""
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False).strip()
+    return str(value).strip()
 
 
 class BaseAIProvider(ABC):
@@ -157,7 +167,7 @@ class CloudflareWorkersAIAdapter(BaseAIProvider):
 
         data = resp.json()
         result = data.get("result") or {}
-        text = (result.get("response") or "").strip()
+        text = _coerce_text(result.get("response"))
         if not text:
             raise GatewayError("Cloudflare Workers AI returned an empty response.")
         usage = result.get("usage") or {}
@@ -254,7 +264,7 @@ class OpenRouterAdapter(BaseAIProvider):
 
         data = resp.json()
         choices = data.get("choices") or []
-        text = ((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
+        text = _coerce_text((choices[0].get("message") or {}).get("content")) if choices else ""
         if not text:
             raise GatewayError("OpenRouter returned an empty response.")
         usage = data.get("usage") or {}
