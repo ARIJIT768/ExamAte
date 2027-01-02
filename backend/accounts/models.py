@@ -36,6 +36,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     privacy_notice_version = models.CharField(max_length=32, blank=True, default="")
     is_adult_attested = models.BooleanField(default=False)
     terms_accepted_at = models.DateTimeField(null=True, blank=True)
+    registration_ip = models.GenericIPAddressField(null=True, blank=True, db_index=True)
 
     date_joined = models.DateTimeField(auto_now_add=True)
 
@@ -49,6 +50,24 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self) -> str:
         return f"{self.full_name} <{self.email}>"
+
+
+class IPUsagePool(models.Model):
+    """Synchronized monthly usage pool per IP so deleting & recreating accounts preserves used credits."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ip_address = models.GenericIPAddressField(unique=True, db_index=True)
+    credits_used = models.PositiveIntegerField(default=0)
+    ocr_pages_used = models.PositiveIntegerField(default=0)
+    exports_used = models.PositiveIntegerField(default=0)
+    period_start = models.DateField(default=timezone.localdate)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self) -> str:
+        return f"IPUsagePool({self.ip_address}: {self.credits_used} cr)"
 
 
 class EmailVerificationToken(models.Model):

@@ -23,14 +23,42 @@ from .serializers import (
 from .throttles import CampusSoftIPThrottle, DeviceFingerprintThrottle
 
 
+def _get_client_ip(request) -> str | None:
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    if forwarded:
+        ip = forwarded.split(",")[0].strip()
+        if ip:
+            return ip
+    return request.META.get("REMOTE_ADDR") or None
+
+
 class RegisterView(APIView):
     permission_classes = [permissions.AllowAny]
     throttle_classes = [DeviceFingerprintThrottle, CampusSoftIPThrottle]
 
     def post(self, request):
+        client_ip = _get_client_ip(request)
+        if client_ip and User.objects.filter(registration_ip=client_ip, is_active=True).exists():
+            return Response(
+                {
+                    "detail": (
+                        "An active account already exists from this IP address. "
+                        "Delete your existing account before creating a new one."
+                    )
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        if client_ip:
+            user.registration_ip = client_ip
+            user.save(update_fields=["registration_ip"])
+
+        from ai_gateway.ledger import get_or_create_usage_account
+
+        get_or_create_usage_account(user)
         refresh = RefreshToken.for_user(user)
         payload = {
             "user": UserSerializer(user).data,

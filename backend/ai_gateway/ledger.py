@@ -78,9 +78,52 @@ def _refresh_period_if_needed(account: UsageAccount) -> None:
         )
 
 
+def _sync_pool_from_account(account: UsageAccount) -> None:
+    ip = getattr(account.user, "registration_ip", None)
+    if not ip:
+        return
+    from accounts.models import IPUsagePool
+
+    today = timezone.localdate()
+    pool, _ = IPUsagePool.objects.get_or_create(ip_address=ip)
+    if pool.period_start.year != today.year or pool.period_start.month != today.month:
+        pool.credits_used = 0
+        pool.ocr_pages_used = 0
+        pool.exports_used = 0
+        pool.period_start = today
+    pool.credits_used = max(pool.credits_used, account.credits_used)
+    pool.ocr_pages_used = max(pool.ocr_pages_used, account.ocr_pages_used)
+    pool.exports_used = max(pool.exports_used, account.exports_used)
+    pool.save(update_fields=["credits_used", "ocr_pages_used", "exports_used", "period_start", "updated_at"])
+
+
 def get_or_create_usage_account(user) -> UsageAccount:
     account, _ = UsageAccount.objects.get_or_create(user=user)
     _refresh_period_if_needed(account)
+    ip = getattr(user, "registration_ip", None)
+    if ip:
+        from accounts.models import IPUsagePool
+
+        today = timezone.localdate()
+        pool, _ = IPUsagePool.objects.get_or_create(ip_address=ip)
+        if pool.period_start.year != today.year or pool.period_start.month != today.month:
+            pool.credits_used = 0
+            pool.ocr_pages_used = 0
+            pool.exports_used = 0
+            pool.period_start = today
+            pool.save(update_fields=["credits_used", "ocr_pages_used", "exports_used", "period_start", "updated_at"])
+        changed = False
+        if pool.credits_used > account.credits_used:
+            account.credits_used = pool.credits_used
+            changed = True
+        if pool.ocr_pages_used > account.ocr_pages_used:
+            account.ocr_pages_used = pool.ocr_pages_used
+            changed = True
+        if pool.exports_used > account.exports_used:
+            account.exports_used = pool.exports_used
+            changed = True
+        if changed:
+            account.save(update_fields=["credits_used", "ocr_pages_used", "exports_used"])
     return account
 
 
@@ -158,11 +201,12 @@ def settle_reservation(
         if existing:
             return existing
 
-    account = UsageAccount.objects.select_for_update().get(id=res.account_id)
+    account = UsageAccount.objects.select_for_update().select_related("user").get(id=res.account_id)
     if res.status == UsageReservation.Status.RESERVED:
         account.credits_reserved = max(0, account.credits_reserved - res.credits_reserved)
         account.credits_used += res.credits_reserved
         account.save(update_fields=["credits_reserved", "credits_used"])
+        _sync_pool_from_account(account)
         res.status = UsageReservation.Status.SETTLED
         res.settled_at = timezone.now()
         res.save(update_fields=["status", "settled_at"])

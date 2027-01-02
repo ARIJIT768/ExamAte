@@ -12,8 +12,11 @@ from .models import EmailVerificationToken, StudentProfile, User
 class StudentProfileSerializer(serializers.ModelSerializer):
     university_name = serializers.CharField(source="university.short_name", read_only=True)
     regulation_code = serializers.CharField(source="regulation.code", read_only=True)
-    course_name = serializers.CharField(source="course.__str__", read_only=True)
+    course_name = serializers.SerializerMethodField()
     semester_name = serializers.CharField(source="current_semester.name", read_only=True)
+
+    def get_course_name(self, obj: StudentProfile) -> str | None:
+        return str(obj.course) if obj.course else None
     preferred_subject_ids = serializers.PrimaryKeyRelatedField(
         source="preferred_subjects",
         queryset=Subject.objects.all(),

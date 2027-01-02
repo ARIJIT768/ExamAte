@@ -1,10 +1,10 @@
 # ExamMate — Product, Business & Technical Blueprint
 
-**Document version:** 2.0 (Codebase-Aligned Architecture & Upgrade Plan)  
-**Updated:** 28 December 2026 (upgraded from v1.0, 27 December 2026)  
+**Document version:** 2.1 (Native Kotlin Android + Django REST Architecture)  
+**Updated:** 2 January 2027 (updated from v2.0, 28 December 2026)  
 **Initial market:** Higher-education students in India, beginning with a focused MAKAUT pilot  
-**Current baseline:** Working v1 MVP (`Django 5.1 + DRF`, `React + Vite + TypeScript`, `Celery + Redis`, `PyMuPDF`, `google-genai`, `SQLite/PostgreSQL`)  
-**Target v2 architecture:** Modular monolith with `pgvector`, provider-neutral `ai_gateway`, usage ledger & budget guard, Pydantic-validated structured generation, and deterministic WeasyPrint PDF exports
+**Current baseline:** Working v1 backend (`Django 5.1 + DRF`, `Celery + Redis`, `PyMuPDF`, `google-genai`, `SQLite/PostgreSQL`) + legacy React/Vite prototype in `frontend/`  
+**Target v2 architecture:** Native **Kotlin + Jetpack Compose** Android app consuming the Django DRF modular monolith (`pgvector`, provider-neutral `ai_gateway`, usage ledger & budget guard, Pydantic-validated structured generation, and deterministic WeasyPrint PDF exports)
 
 ---
 
@@ -41,6 +41,7 @@ Unlike a greenfield concept, ExamMate already has a working v1 codebase in this 
 | **Documents & Ingestion (`documents`)** | `Document`, `DocumentShare`, `DocumentChunk`, `ProcessingJob`; UUID paths, `%PDF-` magic check, PyMuPDF chunking, `scanned_unsupported` detection | `DocumentChunk.embedding` is a `JSONField`; local storage only; scanned PDFs stop at `scanned_unsupported` | Migrate embeddings to `pgvector` with multi-model versioning; add S3/R2 storage & credit-gated OCR |
 | **RAG & AI (`ai_engine`, `chat`)** | `google-genai` SDK (`gemini-2.5-flash`, `gemini-embedding-001`), 9 exam modes, `<academic_context_data>` isolation, `numpy` in-memory cosine + keyword hybrid search | **Single-provider lock-in**; `O(N)` Python cosine loop won't scale; Gemini free-tier terms restrict consumer/under-18 use; raw Markdown output | Refactor `ai_engine/client.py` into provider-neutral `ai_gateway`; add `pgvector` + FTS hybrid search; enforce Pydantic JSON schemas & citation verification |
 | **Quotas & Cost Control** | Basic DRF throttles (`ai_engine/throttles.py`) | No per-student credit ledger, no reserve/settle/refund, no global provider budget guard or circuit breaker | Implement `UsageAccount`, `UsageLedgerEntry`, `UsageReservation`, and provider circuit breakers |
+| **Client App (`frontend/` -> `android/`)** | Legacy React + Vite + TypeScript web prototype (`frontend/`) | Not a native mobile experience; lacks offline study cache, native PDF share/print, and mobile-first UX | Replace web frontend with a **Native Kotlin + Jetpack Compose** Android app (`android/`) consuming existing DRF/OpenAPI endpoints |
 | **PDF & Exports** | Not yet implemented | Students cannot download formatted mock papers or revision packs | Add `exports` app with WeasyPrint HTML/CSS templates, KaTeX/math support, and Celery render jobs |
 
 ### 1.4 Reality Check About Free AI
@@ -89,7 +90,7 @@ Prioritize completing the core vertical loop before adding secondary features:
 4. Ship **Deterministic PDF Export** (`exports`) for mock papers, answer keys, and unit notes.
 5. Ship student credit visibility and admin provider/cost dashboards.
 
-Postpone native mobile apps, voice tutors, social feeds, and automated multi-university scraping until the MAKAUT pilot validates retention and unit economics.
+Postpone iOS native apps, a full web SPA rewrite, voice tutors, social feeds, and automated multi-university scraping until the MAKAUT Android pilot validates retention and unit economics.
 
 ---
 
@@ -127,7 +128,7 @@ Provider quotas and model availability change frequently. The following shortlis
 ### 3.3 API Key & Account Rules
 
 - Never create multiple free accounts, rotate keys, or distribute provider keys across users to bypass rate limits.
-- **Never expose provider keys to React/Vite** (`VITE_*` env vars). All inference runs through Django/Celery.
+- **Never embed provider keys in the Kotlin/Android app** (`BuildConfig`, `local.properties`, `strings.xml`, or APK assets can be decompiled). All inference runs through Django/Celery.
 
 ---
 
@@ -345,7 +346,11 @@ Approved JSON object (QuestionPaper / GeneratedNotes / AnswerKey) saved in Postg
 
 | Layer | Current v1 | v2 Production Target |
 |---|---|---|
-| **Frontend** | React + Vite + TypeScript + Tailwind | Same + SSE streaming chat, credit meter, mock-exam builder, PDF export center |
+| **Mobile Client (Primary)** | Legacy React + Vite prototype (`frontend/`) | **Kotlin + Jetpack Compose (Material 3)** native Android app (`android/`) with KMP-ready domain/network layer |
+| **Mobile Networking & Auth** | Browser `fetch` + `localStorage` | **Ktor Client / Retrofit + OkHttp** + `kotlinx.serialization` (generated/aligned with `drf-spectacular` OpenAPI), **EncryptedSharedPreferences / Android Keystore** for JWTs + `Authenticator` auto-refresh |
+| **Offline & Background (Client)** | None | **Room DB** (offline syllabus, saved notes, chat history, flashcards) + **WorkManager** (reliable PDF upload retries) + **FCM** push notifications for async jobs |
+| **Mobile PDF & Sharing** | None | Native Android `PdfRenderer` / AndroidX PDF viewer + system **Share Sheet** (WhatsApp, Telegram, Print) |
+| **Admin Interface** | Basic Django Admin | **Django Admin** (customized for `academics`, `ai_gateway` health, & usage dashboards—no separate React admin SPA needed) |
 | **Backend** | Django 5.1 + DRF + drf-spectacular | Same modular monolith (no microservices) |
 | **Database** | SQLite (dev) / Postgres 16 (Docker) | PostgreSQL 16 + `pgvector` + FTS (`tsvector`) |
 | **Queue & Cache** | Redis 7 + Celery 5.4 | Same + dedicated queues (`ingestion`, `generation`, `exports`) |
@@ -375,7 +380,7 @@ Build on the existing 5 Django apps (`accounts`, `academics`, `documents`, `ai_e
 
 ```mermaid
 flowchart TD
-    A[React + TypeScript App] --> B[Django REST API]
+    A[Kotlin Jetpack Compose Android App] --> B[Django REST API]
     B --> C[Auth, Academic Context & Tenant Permissions]
     C --> D[Usage Ledger & Budget Guard]
     D --> E[ai_gateway Task Router]
@@ -395,6 +400,8 @@ flowchart TD
     P --> F
     P --> H
     P --> L
+    P --> Q[FCM Push Notification]
+    Q --> A
 ```
 
 ---
@@ -445,26 +452,28 @@ Instead of rebuilding from scratch, execute in vertical increments from the exis
 - Upgrade `ai_engine/retrieval.py` to execute hybrid search + RRF in SQL (retaining `numpy` fallback only for SQLite tests).
 - Add `Regulation` and normalized `Unit` support to `academics`, and configure S3/R2 private storage for `documents`.
 
-### Phase 2 — Provider-Neutral `ai_gateway` & Usage Ledger
+### Phase 2 — Provider-Neutral `ai_gateway`, Usage Ledger & Kotlin App Foundation
 - Refactor `backend/ai_engine/client.py` into `ai_gateway` (`BaseAIProvider`, `AIRouter`, `AIProvider`, `AIModel`, `ProviderHealth`).
 - Implement `UsageAccount`, `UsageReservation` (with `idempotency_key`), and `UsageLedgerEntry` (`reserve -> settle -> refund`).
 - Add Cloudflare Workers AI adapter + approved fallback route + circuit breakers.
-- Add email verification, campus-safe velocity limits, and student credit-balance UI in React.
+- Add email verification, campus-safe velocity limits, and **Play Integrity API** attestation for mobile API requests.
+- Bootstrap the **`android/` Kotlin + Jetpack Compose** app (JWT auth with Android Keystore, academic profile picker, PDF upload via WorkManager, SSE RAG tutor chat, and credit-balance display) against the existing `drf-spectacular` OpenAPI schema.
 
 ### Phase 3 — Structured Generation & Exam Blueprint Engine
 - Define Pydantic v2 schemas for `ExamBlueprint`, `QuestionPaper`, `GeneratedNote`, `FlashcardSet`, and `AnswerEvaluation`.
 - Upgrade `ai_engine/prompts.py` structured modes to output validated JSON + run deterministic mark/coverage/duplicate/citation checks.
-- Build React Mock Exam Builder and interactive Quiz/Evaluation views.
+- Build native Kotlin Compose screens for **Mock Exam Builder**, **Timed Practice**, **Offline Flashcards (Room DB)**, and **Answer Evaluation**.
 
 ### Phase 4 — Deterministic PDF Export (`exports`) & Gated OCR
 - Create `exports` Django app with Celery render jobs, WeasyPrint HTML/CSS templates (with math/code formatting and AI-generated disclaimers), and presigned S3/R2 download links.
 - Add credit-gated Tesseract/OCR fallback for `scanned_unsupported` PDFs.
-- Build Admin Usage & Provider Health dashboard.
+- Wire native Android PDF viewer, **Share Sheet** export, and **FCM push notifications** for async job completion.
+- Configure **Django Admin** dashboards for Usage & Provider Health.
 
 ### Phase 5 — Controlled MAKAUT Pilot & Monetization
-- Onboard 20–50 MAKAUT CSE/IT students; track p50/p95 cost per student, retrieval hit rate, and PDF export usage.
-- Iterate on prompt/retrieval quality from real student feedback and faculty review.
-- Integrate Razorpay/Cashfree (`billing` app) and launch ExamMate Plus once unit economics are proven.
+- Distribute signed pilot APK/AAB (via Firebase App Distribution / Play Internal Testing) to 20–50 MAKAUT CSE/IT students; track p50/p95 cost per student, retrieval hit rate, and PDF export usage.
+- Iterate on prompt/retrieval quality and mobile UX from real student feedback and faculty review.
+- Integrate **Google Play Billing** (for in-app Play Store subscriptions) or **Razorpay/Cashfree Android SDK** (subject to Play Store policy for digital study content) (`billing` app) and launch ExamMate Plus once unit economics are proven.
 
 ---
 
@@ -478,7 +487,7 @@ Instead of rebuilding from scratch, execute in vertical increments from the exis
 ### 11.2 Privacy, Security & Indian DPDP Act Alignment
 - **DPDP Act (2023) readiness:** Collect minimal personal data, display clear purpose notice naming third-party AI processors, record explicit consent, and provide self-service deletion of uploads, chats, and accounts.
 - **Age & provider compliance:** Enforce age attestation / terms aligned with selected AI providers; never send private student uploads to any free tier that permits human review or model training on user data.
-- **Security baseline (building on v1):** Keep HTTPS, JWT rotation/blacklisting, UUID private storage, `%PDF-` magic-header validation, `<academic_context_data>` prompt-injection isolation, and tenant-isolation `pytest` coverage; add malware scanning, presigned expiring URLs, secrets manager, and automated DB backups before public pilot.
+- **Security baseline (building on v1):** Keep HTTPS, JWT rotation/blacklisting, UUID private storage, `%PDF-` magic-header validation, `<academic_context_data>` prompt-injection isolation, and tenant-isolation `pytest` coverage; add **Google Play Integrity API** (to deter automated APK abuse), TLS certificate pinning (optional with rotation plan), malware scanning, presigned expiring URLs, secrets manager, and automated DB backups before public pilot.
 
 ---
 
@@ -486,7 +495,7 @@ Instead of rebuilding from scratch, execute in vertical increments from the exis
 
 To keep ExamMate focused and shippable by a small team, postpone:
 
-- Native Android/iOS apps (responsive React PWA is sufficient).
+- **iOS native app & full web SPA rewrite** (focus on Android Kotlin + Jetpack Compose first; keep networking/domain models KMP-ready if iOS is added post-pilot).
 - Microservices (keep the Django modular monolith).
 - Fine-tuning or hosting custom foundation models.
 - Pan-India university scraping before MAKAUT retention is proven.
